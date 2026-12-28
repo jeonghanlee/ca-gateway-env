@@ -7,7 +7,7 @@ help:
 	$(QUIET) awk '/^[a-zA-Z._0-9%-]+:([^=]|$$)/ {     \
 	  if (sub(/^## /, "", prev)) {                    \
 	    split($$1, target, ":");                      \
-	    printf "%-12s %s\n", target[1], prev          \
+	    printf "%-14s %s\n", target[1], prev          \
 	  }                                               \
 	}                                                 \
 	{ prev = $$0 }' $(MAKEFILE_LIST)
