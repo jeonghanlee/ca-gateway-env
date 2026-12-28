@@ -1,5 +1,8 @@
 # ca-gateway-env
 
+[![Debian 13](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/debian13.yml/badge.svg)](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/debian13.yml)
+[![Rocky 8.10](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/rocky8.yml/badge.svg)](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/rocky8.yml)
+
 Builds the Experimental Physics and Industrial Control System (EPICS) Channel
 Access (CA) gateway from source with `make`, and installs it as a `systemd`
 service. One host can run several gateways, each with its own addresses,
@@ -12,9 +15,9 @@ portable CA server module (PCAS) come from an installed
 
 ## Scope
 
-- Verified platform: Debian 13, with EPICS base 7.0.10 and PCAS `e075fd4`.
-- The service installation requires sudo 1.9.10 or later, so it stops on Rocky
-  Linux 8.
+- Verified platforms: Debian 13 and Rocky Linux 8.10, with EPICS base 7.0.10 and
+  PCAS `e075fd4`. The verification runs in containers, so a host that enforces
+  SELinux is not verified.
 - PVAccess gateways, firewall rules, and network settings are not covered.
 
 ## Prerequisites
@@ -23,10 +26,15 @@ portable CA server module (PCAS) come from an installed
   [EPICS-env-distribution](https://github.com/jeonghanlee/EPICS-env-distribution).
   The program loads its libraries from this path at run time, so the path must
   exist on the gateway host and be readable by the service account. Place the
-  tree outside a home directory, for example in `/opt/epics`: Debian 13 creates
-  home directories with mode 700, which the service account cannot enter.
-- `git`, `make`, `g++`, `perl`, and `python3` for the build.
-- `sudo`, `logrotate`, and `procps` for the service.
+  tree outside a home directory, for example in `/opt/epics`: Debian 13 and
+  Rocky Linux 8.10 create home directories with mode 700, which the service
+  account cannot enter.
+- These packages:
+
+  | System | Build | Service |
+  | --- | --- | --- |
+  | Debian 13 | `git`, `make`, `g++`, `perl`, `python3` | `sudo`, `logrotate`, `procps` |
+  | Rocky Linux 8.10 | `git`, `make`, `gcc-c++`, `perl`, `python3`, `diffutils` | `sudo`, `logrotate` |
 
 ## Build the gateway
 
@@ -127,7 +135,9 @@ to 64 letters, digits, `_`, and `-`, and does not start with `-`.
    ```
 
    `<server_address>` is the `SERVER_ADDR` of the instance. Append `:<port>` when
-   its `SERVER_PORT` is not 5064. `caget` is a program of EPICS base.
+   its `SERVER_PORT` is not 5064. `caget` is a program of EPICS base. When it
+   reports `not found`, check that the firewall of the gateway host admits TCP
+   and UDP on the `SERVER_PORT`. Rocky Linux runs `firewalld` by default.
 
 6. After a change of the PV list or access rules, reload the instance:
 
@@ -185,11 +195,12 @@ that stand for the gateway host, an IOC, and a client on two networks, and
 removes them at the end:
 
 ```bash
-tests/service.bash <tree_path>
+tests/service.bash <os> <tree_path>
 ```
 
-`<tree_path>` must hold `1.5.0/debian-13/7.0.10`. Without the argument, the test
-uses `~/EPICS-env-distribution`. The last line of a successful run ends with
+`<os>` is `debian-13` or `rocky-8.10`, and `<tree_path>` must hold
+`1.5.0/<os>/7.0.10`. Without `<tree_path>`, the test uses
+`~/EPICS-env-distribution`. The last line of a successful run ends with
 `failures: 0`.
 
 ## License

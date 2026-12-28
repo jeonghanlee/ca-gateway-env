@@ -1,0 +1,29 @@
+---
+name: Rocky 8.10
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - '*.md'
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the EPICS-env tree
+        uses: actions/checkout@v7
+        with:
+          repository: jeonghanlee/EPICS-env-distribution
+          ref: '1.5.0'
+          path: work/epics-env
+          sparse-checkout: 1.5.0/rocky-8.10
+      - name: Build, install, and verify the service
+        run: tests/service.bash rocky-8.10 work/epics-env

@@ -1,0 +1,16 @@
+# Lets the group manage gateway instances, one unit for each command.
+# For sudo before 1.9.10, which has no regular expression arguments. A '*' also
+# matches spaces and '/', and the last matching entry decides, so the two refused
+# entries limit the others: the first refuses a character outside the instance
+# name, the second a name longer than 64 characters. The name characters are
+# written out because sudo reads a range such as A-Z by locale.
+%@GATEWAY_GROUP@ ALL=(root:!ALL) NOPASSWD: \
+    /usr/bin/systemctl start ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*.service, \
+    /usr/bin/systemctl stop ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*.service, \
+    /usr/bin/systemctl restart ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*.service, \
+    /usr/bin/systemctl reload ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*.service, \
+    /usr/bin/systemctl status ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*.service, \
+    /usr/bin/systemctl enable ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*.service, \
+    /usr/bin/systemctl disable ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*.service, \
+    !/usr/bin/systemctl * ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]*.service, \
+    !/usr/bin/systemctl * ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_]????????????????????????????????????????????????????????????????*.service

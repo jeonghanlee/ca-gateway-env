@@ -1,0 +1,6 @@
+# Rocky Linux 8.10 host with real systemd for the service test. The EPICS tree
+# and the repository are mounted at run time.
+FROM rockylinux/rockylinux:8.10
+RUN dnf install -y systemd sudo logrotate git make gcc-c++ perl python3 readline iproute procps-ng diffutils \
+    && dnf clean all
+CMD ["/sbin/init"]

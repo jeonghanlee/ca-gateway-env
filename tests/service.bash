@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 #
-# Installs the gateway service in a disposable Debian 13 container between two
-# container networks and checks access, permissions, and restarts.
+# Installs the gateway service in a disposable container between two container
+# networks and checks access, permissions, and restarts.
 #
-# Usage: tests/service.bash [<directory that holds <version>/<os>/<base>>]
+# Usage: tests/service.bash debian-13|rocky-8.10 [<directory that holds <version>/<os>/<base>>]
 #
 set -uo pipefail
 
 TOP="$(dirname "$(dirname "$(readlink -f "$0")")")"
-EPICS_ENV_PATH="$(readlink -f "${1:-${HOME}/EPICS-env-distribution}")"
-readonly TOP EPICS_ENV_PATH
-readonly TREE="/opt/epics/1.5.0/debian-13/7.0.10"
-readonly IMAGE="gwtest:debian13"
+OS="${1:-}"
+EPICS_ENV_PATH="$(readlink -f "${2:-${HOME}/EPICS-env-distribution}")"
+readonly TOP OS EPICS_ENV_PATH
+readonly TREE="/opt/epics/1.5.0/${OS}/7.0.10"
+readonly IMAGE="gwtest:${OS}"
 readonly GW="gwtest-gw" IOC="gwtest-ioc" CLIENT="gwtest-client" NET_IOC="gwtest-ioc-net" NET_CLIENT="gwtest-client-net"
 readonly GW_IOC_IP="192.0.2.10" IOC_IP="192.0.2.20" GW_CLIENT_IP="203.0.113.10" CLIENT_IP="203.0.113.20"
 readonly UNIT="ca-gateway@link.service"
+# sudo asks for a password when no rule matches, and names the command when a
+# refusing rule matches.
+readonly REFUSED='(password is required|is not allowed to execute).*exit=1$'
 fails=0
 total=0
 
@@ -57,14 +61,18 @@ function wait_for {
 }
 function listening { gw "ss -ltnH" | grep -qF "${GW_CLIENT_IP}:$1 "; }
 
+if [[ ! -f "${TOP}/tests/Dockerfile.${OS}" ]]; then
+    printf "usage: %s debian-13|rocky-8.10 [<tree_path>]\n" "$0" >&2
+    exit 2
+fi
 if [[ ! -d "${EPICS_ENV_PATH}${TREE#/opt/epics}/base" ]]; then
-    printf "error: no EPICS-env tree ${TREE#/opt/epics/} in: %s\n" "${1:-${HOME}/EPICS-env-distribution}" >&2
+    printf "error: no EPICS-env tree %s in: %s\n" "${TREE#/opt/epics/}" "${2:-${HOME}/EPICS-env-distribution}" >&2
     exit 2
 fi
 
 trap cleanup EXIT
 cleanup
-docker build -q -t "${IMAGE}" "${TOP}/tests" >/dev/null || exit 2
+docker build -q -t "${IMAGE}" -f "${TOP}/tests/Dockerfile.${OS}" "${TOP}/tests" >/dev/null || exit 2
 docker network create --subnet 192.0.2.0/24 "${NET_IOC}" >/dev/null || exit 2
 docker network create --subnet 203.0.113.0/24 "${NET_CLIENT}" >/dev/null || exit 2
 mounts=(-v "${EPICS_ENV_PATH}:/opt/epics:ro" -v "${TOP}:/src:ro")
@@ -95,8 +103,11 @@ check "operator creates an instance" 'exit=0$' "$(as gwoper "cp /tmp/new/link.* 
 check "new files get the group" '^gwoper:gateway 644$' "$(gw "stat -c '%U:%G %a' /etc/ca-gateway/link.conf")"
 check "operator starts it without a password" 'exit=0$' "$(as gwoper "sudo -n systemctl start ${UNIT}")"
 check "operator enables it" 'exit=0$' "$(as gwoper "sudo -n systemctl enable ${UNIT}")"
-check "operator cannot start another unit" 'password is required.*exit=1$' "$(as gwoper "sudo -n systemctl start cron.service")"
-check "operator cannot add a second unit" 'password is required.*exit=1$' "$(as gwoper "sudo -n systemctl stop ${UNIT} dbus.service")"
+check "operator cannot start another unit" "${REFUSED}" "$(as gwoper "sudo -n systemctl start cron.service")"
+check "operator cannot add a second unit" "${REFUSED}" "$(as gwoper "sudo -n systemctl stop ${UNIT} dbus.service")"
+check "operator cannot add an option" "${REFUSED}" "$(as gwoper "sudo -n systemctl stop ${UNIT} --no-block x.service")"
+check "operator cannot use a name with a dot" "${REFUSED}" "$(as gwoper "sudo -n systemctl start ca-gateway@a.b.service")"
+check "operator cannot use a name of 65 characters" "${REFUSED}" "$(as gwoper "sudo -n systemctl start ca-gateway@$(printf 'a%.0s' {1..65}).service")"
 check "outsider cannot read the configuration" 'Permission denied.*exit=1$' "$(as outsider "cat /etc/ca-gateway/link.conf")"
 check "outsider cannot stop the gateway" 'password is required.*exit=1$' "$(as outsider "sudo -n systemctl stop ${UNIT}")"
 
@@ -121,11 +132,11 @@ check "new PV is refused before the reload" 'not found' "$(client caget -t -w 3 
 check "operator reloads" 'exit=0$' "$(as gwoper "sudo -n systemctl reload ${UNIT}")"
 sleep 3
 check "new PV is served after the reload" '^44$' "$(client caget -t -w 10 GWT:LATE)"
-old_pid="$(gw "systemctl show -P MainPID ${UNIT}")"
+old_pid="$(gw "systemctl show --property=MainPID --value ${UNIT}")"
 gw "systemctl kill -s KILL ${UNIT}" >/dev/null
 sleep 6
 wait_for listening 5064
-new_pid="$(gw "systemctl show -P MainPID ${UNIT}")"
+new_pid="$(gw "systemctl show --property=MainPID --value ${UNIT}")"
 check "a killed gateway starts again" '^active changed$' "$(gw "systemctl is-active ${UNIT}") $([[ "${old_pid}" != "${new_pid}" ]] && printf changed)"
 check "put log of the earlier run is kept" 'GWT:WRITE' "$(gw "cat /var/log/ca-gateway/link.putlog.[0-9]*")"
 gw "cd /etc/ca-gateway && cp link.access good.access && printf 'ASG(WRITABLE { RULE(1,READ\n' > link.access" >/dev/null

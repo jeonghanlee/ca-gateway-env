@@ -29,6 +29,8 @@ readonly SHARE_FILES=(gateway.command example.conf example.pvlist example.access
 TEMPLATE_DIR="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")/site-template"
 readonly TEMPLATE_DIR
 
+sudoers_template="ca-gateway.sudoers.in"
+
 staged=""
 check_failures=0
 trap '[[ -z "${staged}" ]] || rm -f -- "${staged}"' EXIT
@@ -49,8 +51,10 @@ function preflight {
         command -v "${tool}" >/dev/null || die "${tool} not found"
     done
     version="$(sudo -V | sed -n '1s/^Sudo version \([0-9.]*\).*/\1/p')"
-    [[ "$(printf "%s\n" 1.9.10 "${version:-0}" | sort -V | head -n 1)" == 1.9.10 ]] \
-        || die "sudo 1.9.10 or later is required, found ${version:-unknown}"
+    [[ -n "${version}" ]] || die "the sudo version cannot be read"
+    if [[ "$(printf "%s\n" 1.9.10 "${version}" | sort -V | head -n 1)" != 1.9.10 ]]; then
+        sudoers_template="ca-gateway.sudoers-glob.in"
+    fi
 }
 
 # Renders a template beside its target, validates it, and renames it into place.
@@ -109,7 +113,7 @@ function do_install {
     for name in conf pvlist access; do
         deploy "example/example.${name}" "${SHARE_DIR}/example.${name}" 0644
     done
-    deploy ca-gateway.sudoers.in "${SUDOERS_FILE}" 0440 visudo -cf
+    deploy "${sudoers_template}" "${SUDOERS_FILE}" 0440 visudo -cf
     deploy ca-gateway.logrotate.in "${LOGROTATE_FILE}" 0644 logrotate -d
     deploy ca-gateway@.service.in "${UNIT_FILE}" 0644
     systemctl daemon-reload
