@@ -180,6 +180,11 @@ to 64 letters, digits, `_`, and `-`, and does not start with `-`.
   writes that a `TRAPWRITE` rule covers. A restart keeps the earlier files
   under a time-stamped name, and nothing removes them. An operator can change
   both files, because `gateway-srv` runs the commands in `<name>.conf`.
+- **Value after a write.** The gateway answers a read from its cache, so
+  `caput` prints the earlier value as `New` although the write reached the IOC.
+  `caput -c` waits for the write and prints the new value. For an instance that
+  admits writes, `GATEWAY_ARGS="-no_cache"` has the same effect for every client.
+  The gateway then sends each read to the IOC, which adds load there.
 - **Address missing at boot.** The gateway exits while `SERVER_ADDR` is not an
   address of the host. `systemd` starts it again every 5 seconds, and gives up
   after 10 starts within 120 seconds. It refuses another start until that time
