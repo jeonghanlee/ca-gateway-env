@@ -8,7 +8,7 @@ VARS_EXCLUDES+=SETUP_SERVICE
 install:
 	$(QUIET) $(SETUP_SERVICE) install "$(wildcard $(SRC_PATH)/bin/*/gateway)"
 
-## Check the installed files, owners, and modes
+## Check the installed files, owners, modes, and SELinux labels
 install.check:
 	$(QUIET) $(SETUP_SERVICE) check
 

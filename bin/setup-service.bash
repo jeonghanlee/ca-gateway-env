@@ -21,10 +21,12 @@ readonly LOG_DIR="/var/log/ca-gateway"
 readonly UNIT_FILE="/etc/systemd/system/ca-gateway@.service"
 readonly SUDOERS_FILE="/etc/sudoers.d/10-ca-gateway"
 readonly LOGROTATE_FILE="/etc/logrotate.d/ca-gateway"
+readonly SELINUX_STATE="/sys/fs/selinux/enforce"
 readonly GATEWAY_BIN="${INSTALL_LOCATION}/bin/ca-gateway"
 readonly START_BIN="${INSTALL_LOCATION}/bin/start-gateway"
 readonly SHARE_DIR="${INSTALL_LOCATION}/share"
 readonly SHARE_FILES=(gateway.command example.conf example.pvlist example.access)
+readonly LABELED_PATHS=("${INSTALL_LOCATION}" "${UNIT_FILE}" "${SUDOERS_FILE}" "${LOGROTATE_FILE}")
 
 TEMPLATE_DIR="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")/site-template"
 readonly TEMPLATE_DIR
@@ -116,13 +118,18 @@ function do_install {
     deploy "${sudoers_template}" "${SUDOERS_FILE}" 0440 visudo -cf
     deploy ca-gateway.logrotate.in "${LOGROTATE_FILE}" 0644 logrotate -d
     deploy ca-gateway@.service.in "${UNIT_FILE}" 0644
+    # A file created by a rename keeps the label of its directory, not the one
+    # that the SELinux policy defines for its path.
+    if [[ -e "${SELINUX_STATE}" ]]; then
+        restorecon -R "${LABELED_PATHS[@]}"
+    fi
     systemctl daemon-reload
     do_check
     printf "Installed. Restart running instances to use the new program.\n"
 }
 
 function do_check {
-    local name
+    local name mislabeled
     verify_path "${GATEWAY_BIN}" "root:root 755"
     verify_path "${START_BIN}" "root:root 755"
     for name in "${SHARE_FILES[@]}"; do
@@ -133,6 +140,15 @@ function do_check {
     verify_path "${SUDOERS_FILE}" "root:root 440"
     verify_path "${LOGROTATE_FILE}" "root:root 644"
     verify_path "${UNIT_FILE}" "root:root 644"
+    if [[ -e "${SELINUX_STATE}" ]]; then
+        mislabeled="$(restorecon -nRv "${LABELED_PATHS[@]}")"
+        if [[ -z "${mislabeled}" ]]; then
+            printf "ok    SELinux labels\n"
+        else
+            printf "FAIL  SELinux labels: %s\n" "${mislabeled}"
+            check_failures=$((check_failures + 1))
+        fi
+    fi
     if ! systemd-analyze verify "${UNIT_FILE/@/@check}" ; then
         printf "FAIL  %s: systemd-analyze verify\n" "${UNIT_FILE}"
         check_failures=$((check_failures + 1))

@@ -16,8 +16,8 @@ portable CA server module (PCAS) come from an installed
 ## Scope
 
 - Verified platforms: Debian 13 and Rocky Linux 8.10, with EPICS base 7.0.10 and
-  PCAS `e075fd4`. The verification runs in containers, so a host that enforces
-  SELinux is not verified.
+  PCAS `e075fd4`. The test runs in containers. The service is also verified on a
+  Rocky Linux 8.10 virtual machine that enforces SELinux.
 - PVAccess gateways, firewall rules, and network settings are not covered.
 
 ## Prerequisites
@@ -84,7 +84,8 @@ portable CA server module (PCAS) come from an installed
 
    The membership takes effect at the next login.
 
-`make install.check` checks the installed files, owners, and modes.
+`make install.check` checks the installed files, owners, modes, and SELinux
+labels.
 `make uninstall` removes the program and the service after every instance is
 stopped and disabled. It keeps the accounts, `/etc/ca-gateway`, and
 `/var/log/ca-gateway`.
