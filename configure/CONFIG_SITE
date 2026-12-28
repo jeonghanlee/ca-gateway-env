@@ -1,0 +1,20 @@
+### Installed EPICS-env tree that supplies EPICS base and PCAS
+### Layout : <path>/<version>/<os-id>-<os-version>/<base-version>
+EPICS_ENV_PATH=$(HOME)/EPICS-env-distribution
+EPICS_ENV_VERSION=1.5.0
+EPICS_ENV_OS=$(OS_ID)-$(OS_VERSION)
+EPICS_ENV_BASE=7.0.10
+
+EPICS_TREE=$(EPICS_ENV_PATH)/$(EPICS_ENV_VERSION)/$(EPICS_ENV_OS)/$(EPICS_ENV_BASE)
+
+### Service installation
+INSTALL_LOCATION=/opt/$(APPNAME)
+### Account that runs the gateways, and group whose members manage them
+GATEWAY_USER=gateway-srv
+GATEWAY_GROUP=gateway
+
+# These allow developers to override the CONFIG_SITE variable
+# settings without having to modify the configure/CONFIG_SITE
+# file itself.
+-include $(TOP)/../CONFIG_SITE.local
+-include $(TOP)/configure/CONFIG_SITE.local

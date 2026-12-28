@@ -1,0 +1,10 @@
+OS_ID:=$(shell . /etc/os-release && echo "$$ID")
+OS_VERSION:=$(shell . /etc/os-release && echo "$$VERSION_ID")
+
+SRC_GITURL:=$(SRC_URL)/$(SRC_NAME)
+SRC_PATH:=$(TOP)/$(SRC_NAME)-src
+
+EPICS_BASE_PATH:=$(EPICS_TREE)/base
+EPICS_PCAS_PATH:=$(EPICS_TREE)/modules/pcas
+
+SUDO:=$(if $(filter-out 0,$(shell id -u)),sudo)

@@ -1,0 +1,12 @@
+# The put log is left out: the gateway does not open it in append mode, so
+# truncating it in place would leave a hole at its start.
+@LOG_DIR@/*.log {
+    su root @GATEWAY_GROUP@
+    weekly
+    rotate 8
+    compress
+    missingok
+    notifempty
+    copytruncate
+    nodateext
+}

@@ -1,0 +1,4 @@
+# Lets the group manage gateway instances, one unit for each command.
+# Regular expression arguments need sudo 1.9.10 or later. The name characters
+# are written out because sudo reads a range such as A-Z by locale.
+%@GATEWAY_GROUP@ ALL=(root:!ALL) NOPASSWD: /usr/bin/systemctl ^(start|stop|restart|reload|status|enable|disable) ca-gateway@[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-]{0,63}\.service$

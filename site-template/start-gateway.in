@@ -1,0 +1,38 @@
+#!/bin/bash -p
+#
+# Checks or runs one gateway instance as the service account.
+#
+# Usage: start-gateway check|run <name> <host>
+#
+# The service account reads <name>.conf here. systemd would read it as root,
+# so an operator could link it to a file that only root can read. The values
+# stay in the arguments, because the file can set any variable.
+#
+set -euo pipefail
+
+function die {
+    printf "error: %s\n" "$1" >&2
+    exit 1
+}
+
+for suffix in conf pvlist access; do
+    [[ -r "@CONF_DIR@/$2.${suffix}" ]] || die "@CONF_DIR@/$2.${suffix} is not readable"
+done
+SERVER_ADDR="" CLIENT_ADDR="" SERVER_PORT="5064" CLIENT_PORT="5064" GATEWAY_ARGS=""
+set -a
+# shellcheck source=/dev/null
+source "@CONF_DIR@/$2.conf"
+set +a
+
+# With an empty server address the gateway listens on every interface.
+[[ -n "${SERVER_ADDR}" ]] || die "SERVER_ADDR is not set in @CONF_DIR@/$2.conf"
+[[ -n "${CLIENT_ADDR}" ]] || die "CLIENT_ADDR is not set in @CONF_DIR@/$2.conf"
+[[ "$1" == run ]] || exit 0
+read -r -a extra <<< "${GATEWAY_ARGS}"
+
+# With -log the gateway keeps the log and the put log of an earlier run under a
+# time-stamped name.
+exec "@INSTALL_LOCATION@/bin/ca-gateway" -sip "${SERVER_ADDR}" -sport "${SERVER_PORT}" \
+    -cip "${CLIENT_ADDR}" -cport "${CLIENT_PORT}" -pvlist "@CONF_DIR@/$2.pvlist" -access "@CONF_DIR@/$2.access" \
+    -command "@INSTALL_LOCATION@/share/gateway.command" -log "@LOG_DIR@/$2.log" -putlog "@LOG_DIR@/$2.putlog" \
+    -prefix "$3:$2" -home "/run/ca-gateway/$2" -no_scripts "${extra[@]}"

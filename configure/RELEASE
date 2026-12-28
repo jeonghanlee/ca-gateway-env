@@ -1,0 +1,12 @@
+APPNAME:=ca-gateway
+
+## Where the Source repository SRC_URL/SRC_NAME
+SRC_URL:=https://github.com/epics-extensions
+SRC_NAME:=$(APPNAME)
+
+## The source tag, and the commit it must resolve to. Override both together.
+SRC_TAG:=v2.2.0
+SRC_COMMIT:=34efd32f12e410afe32f2772fc2b787674640c53
+
+-include $(TOP)/../RELEASE.local
+-include $(TOP)/configure/RELEASE.local

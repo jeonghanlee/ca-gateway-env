@@ -1,0 +1,7 @@
+*~
+*.sw?
+*.log
+.DS_Store
+*-src/
+configure/*.local
+/work/

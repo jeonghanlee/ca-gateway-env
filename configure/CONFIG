@@ -1,0 +1,6 @@
+# The automatic variables %D and %F are names here, not filter patterns.
+VARS_EXCLUDES := $(subst %,\%,$(.VARIABLES))
+
+include $(TOP)/configure/RELEASE
+include $(TOP)/configure/CONFIG_SITE
+include $(TOP)/configure/CONFIG_VARS

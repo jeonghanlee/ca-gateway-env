@@ -1,0 +1,23 @@
+VARS_EXCLUDES+=.SHELLSTATUS FILTER
+
+FILTER?=1
+
+ifeq "$(FILTER)" "1"
+SRC_VARIABLES:=$(sort $(filter-out $(VARS_EXCLUDES) VARS_EXCLUDES,$(.VARIABLES)))
+else
+SRC_VARIABLES:=$(filter $(FILTER)%, $(sort $(filter-out $(VARS_EXCLUDES) VARS_EXCLUDES,$(.VARIABLES))))
+endif
+
+.PHONY: vars
+
+## Print the configuration variables; FILTER=<prefix> narrows the list
+vars:
+	$(foreach v, $(SRC_VARIABLES), $(info $(v) = $($(v)))) @:
+
+# https://www.cmcrossroads.com/article/printing-value-makefile-variable
+PRINT.%:
+	$(QUIET) printf '%s\n' "$* = $($*)" "$* origin is $(origin $*)"
+
+.DELETE_ON_ERROR:
+
+.NOTPARALLEL:

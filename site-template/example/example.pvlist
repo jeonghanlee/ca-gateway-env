@@ -1,0 +1,5 @@
+# PVs that this instance serves; every other PV is refused.
+# <pattern> ALLOW <access group> <level>
+EVALUATION ORDER ALLOW, DENY
+DEMO:.*        ALLOW DEFAULT  1
+DEMO:SET:.*    ALLOW WRITABLE 1

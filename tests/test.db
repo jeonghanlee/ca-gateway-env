@@ -1,0 +1,4 @@
+record(ao, "GWT:READ")   { field(VAL, "11") field(PINI, "YES") }
+record(ao, "GWT:WRITE")  { field(VAL, "22") field(PINI, "YES") }
+record(ao, "GWT:SECRET") { field(VAL, "33") field(PINI, "YES") }
+record(ao, "GWT:LATE")   { field(VAL, "44") field(PINI, "YES") }

@@ -1,0 +1,55 @@
+.DEFAULT_GOAL := help
+
+.PHONY: help init src.check conf conf.show build clean distclean
+
+## Show the make targets
+help:
+	$(QUIET) awk '/^[a-zA-Z._0-9%-]+:([^=]|$$)/ {     \
+	  if (sub(/^## /, "", prev)) {                    \
+	    split($$1, target, ":");                      \
+	    printf "%-12s %s\n", target[1], prev          \
+	  }                                               \
+	}                                                 \
+	{ prev = $$0 }' $(MAKEFILE_LIST)
+
+## Clone the source at SRC_TAG and verify its commit
+init:
+	$(QUIET) test -d "$(SRC_PATH)" || git -c advice.detachedHead=false clone --depth 1 --branch "$(SRC_TAG)" "$(SRC_GITURL)" "$(SRC_PATH)"
+	$(QUIET) $(MAKE) src.check
+
+## Verify that the source is at SRC_COMMIT
+src.check:
+	$(QUIET) $(call require_file,$(SRC_PATH)/configure/RELEASE,Run make init first.)
+	$(QUIET) commit="$$(git -C "$(SRC_PATH)" rev-parse HEAD)"; \
+	test "$$commit" = "$(SRC_COMMIT)" || { printf '%s\n' "error: $(SRC_PATH) is at $$commit, expected $(SRC_COMMIT)" >&2; exit 1; }
+
+# The installed PCAS names the EPICS base path of its upstream developer in
+# configure/RELEASE, so the base path comparison of CHECK_RELEASE cannot pass.
+# The program holds the library paths of its tree, and the build does not link it
+# again for another tree, so a changed tree removes the earlier build products.
+## Point the source at the EPICS base and PCAS of EPICS_TREE
+conf: src.check
+	$(QUIET) $(call require_file,$(EPICS_BASE_PATH)/configure/RULES_BUILD,Check EPICS_TREE.)
+	$(QUIET) $(call require_file,$(EPICS_PCAS_PATH)/include/casdef.h,Check EPICS_TREE.)
+	$(QUIET) printf '%s\n' "CHECK_RELEASE = NO" > "$(SRC_PATH)/configure/CONFIG_SITE.local"
+	$(QUIET) printf '%s\n' "PCAS=$(EPICS_PCAS_PATH)" "EPICS_BASE=$(EPICS_BASE_PATH)" > "$(SRC_PATH)/configure/RELEASE.new"
+	$(QUIET) cd "$(SRC_PATH)/configure"; \
+	if cmp -s RELEASE.new RELEASE.local; then rm -f RELEASE.new; exit 0; fi; \
+	mv -f RELEASE.new RELEASE.local; \
+	test ! -d ../bin || $(MAKE) -C .. distclean || { rm -f RELEASE.local; exit 1; }
+
+## Show the generated source configuration
+conf.show:
+	$(QUIET) cat "$(SRC_PATH)/configure/RELEASE.local" "$(SRC_PATH)/configure/CONFIG_SITE.local"
+
+## Build the gateway
+build: conf
+	$(QUIET) $(MAKE) -C "$(SRC_PATH)"
+
+## Remove the build products and keep the source
+clean: conf
+	$(QUIET) $(MAKE) -C "$(SRC_PATH)" distclean
+
+## Remove the source directory
+distclean:
+	$(QUIET) rm -rf -- "$(SRC_PATH)"

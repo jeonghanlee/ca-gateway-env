@@ -1,0 +1,17 @@
+SETUP_SERVICE=$(SUDO) env INSTALL_LOCATION="$(INSTALL_LOCATION)" GATEWAY_USER="$(GATEWAY_USER)" GATEWAY_GROUP="$(GATEWAY_GROUP)" /bin/bash -p "$(TOP)/bin/setup-service.bash"
+
+VARS_EXCLUDES+=SETUP_SERVICE
+
+.PHONY: install install.check uninstall
+
+## Install the built gateway, its accounts, and the ca-gateway@<name> service
+install:
+	$(QUIET) $(SETUP_SERVICE) install "$(wildcard $(SRC_PATH)/bin/*/gateway)"
+
+## Check the installed files, owners, and modes
+install.check:
+	$(QUIET) $(SETUP_SERVICE) check
+
+## Remove the program and service; keep accounts, configuration, and logs
+uninstall:
+	$(QUIET) $(SETUP_SERVICE) uninstall

@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+#
+# Installs the gateway service in a disposable Debian 13 container between two
+# container networks and checks access, permissions, and restarts.
+#
+# Usage: tests/service.bash [<directory that holds <version>/<os>/<base>>]
+#
+set -uo pipefail
+
+TOP="$(dirname "$(dirname "$(readlink -f "$0")")")"
+EPICS_ENV_PATH="$(readlink -f "${1:-${HOME}/EPICS-env-distribution}")"
+readonly TOP EPICS_ENV_PATH
+readonly TREE="/opt/epics/1.5.0/debian-13/7.0.10"
+readonly IMAGE="gwtest:debian13"
+readonly GW="gwtest-gw" IOC="gwtest-ioc" CLIENT="gwtest-client" NET_IOC="gwtest-ioc-net" NET_CLIENT="gwtest-client-net"
+readonly GW_IOC_IP="192.0.2.10" IOC_IP="192.0.2.20" GW_CLIENT_IP="203.0.113.10" CLIENT_IP="203.0.113.20"
+readonly UNIT="ca-gateway@link.service"
+fails=0
+total=0
+
+function cleanup {
+    docker rm --force "${GW}" "${IOC}" "${CLIENT}" >/dev/null 2>&1
+    docker network rm "${NET_IOC}" "${NET_CLIENT}" >/dev/null 2>&1
+}
+
+function check {
+    local name="$1" pattern="$2" observed="$3"
+    total=$((total + 1))
+    if [[ "${observed}" =~ ${pattern} ]]; then
+        printf "PASS  %s | %s\n" "${name}" "${observed//$'\n'/ ; }"
+    else
+        printf "FAIL  %s | expected /%s/, got: %s\n" "${name}" "${pattern}" "${observed//$'\n'/ ; }"
+        fails=$((fails + 1))
+    fi
+}
+
+function gw { docker exec "${GW}" bash -c "$1" 2>&1; }
+function as { docker exec "${GW}" runuser -u "$1" -- bash -c "$2; printf 'exit=%s' \$?" 2>&1; }
+
+# Runs a CA client tool: container, address, port, command...
+function ca {
+    local node="$1" addr="$2" port="$3"
+    shift 3
+    docker exec -e EPICS_CA_AUTO_ADDR_LIST=NO -e EPICS_CA_ADDR_LIST="${addr}" -e EPICS_CA_SERVER_PORT="${port}" \
+        "${node}" "${TREE}/base/bin/linux-x86_64/$1" "${@:2}" 2>&1
+}
+function client { ca "${CLIENT}" "${GW_CLIENT_IP}" 5064 "$@"; }
+function at_ioc { ca "${IOC}" 127.0.0.1 5064 caget -t -w 3 "$1"; }
+
+function wait_for {
+    local i
+    for ((i = 0; i < 30; i++)); do
+        "$@" >/dev/null 2>&1 && return 0
+        sleep 1
+    done
+    return 1
+}
+function listening { gw "ss -ltnH" | grep -qF "${GW_CLIENT_IP}:$1 "; }
+
+if [[ ! -d "${EPICS_ENV_PATH}${TREE#/opt/epics}/base" ]]; then
+    printf "error: no EPICS-env tree ${TREE#/opt/epics/} in: %s\n" "${1:-${HOME}/EPICS-env-distribution}" >&2
+    exit 2
+fi
+
+trap cleanup EXIT
+cleanup
+docker build -q -t "${IMAGE}" "${TOP}/tests" >/dev/null || exit 2
+docker network create --subnet 192.0.2.0/24 "${NET_IOC}" >/dev/null || exit 2
+docker network create --subnet 203.0.113.0/24 "${NET_CLIENT}" >/dev/null || exit 2
+mounts=(-v "${EPICS_ENV_PATH}:/opt/epics:ro" -v "${TOP}:/src:ro")
+docker create --name "${GW}" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock \
+    --network "${NET_IOC}" --ip "${GW_IOC_IP}" "${mounts[@]}" "${IMAGE}" >/dev/null || exit 2
+docker network connect --ip "${GW_CLIENT_IP}" "${NET_CLIENT}" "${GW}" || exit 2
+docker start "${GW}" >/dev/null || exit 2
+docker run -d --name "${IOC}" --network "${NET_IOC}" --ip "${IOC_IP}" "${mounts[@]}" "${IMAGE}" \
+    "${TREE}/base/bin/linux-x86_64/softIoc" -S -d /src/tests/test.db >/dev/null || exit 2
+docker run -d --name "${CLIENT}" --network "${NET_CLIENT}" --ip "${CLIENT_IP}" "${mounts[@]}" "${IMAGE}" sleep infinity >/dev/null || exit 2
+wait_for gw "systemctl is-system-running | grep -E 'running|degraded'"
+
+printf "%s\n" "== Build and install"
+gw "mkdir /root/env && cd /src && cp -r LICENSE Makefile bin configure site-template /root/env/" >/dev/null
+if ! out="$(gw "make -C /root/env init build EPICS_ENV_PATH=/opt/epics")"; then
+    tail -n 20 <<< "${out}" >&2
+    exit 1
+fi
+out="$(gw "make -C /root/env install 2>&1; printf 'exit=%s' \$?")"
+printf "%s\n" "${out}"
+check "install" 'exit=0$' "${out##*$'\n'}"
+[[ "${fails}" -eq 0 ]] || exit 1
+gw "useradd -m -G gateway gwoper && useradd -m outsider" || exit 2
+
+printf "%s\n" "== Operator permissions"
+gw "install -d /tmp/new; cp /src/tests/link.* /tmp/new/; chmod -R a+rX /tmp/new" >/dev/null
+check "operator creates an instance" 'exit=0$' "$(as gwoper "cp /tmp/new/link.* /etc/ca-gateway/")"
+check "new files get the group" '^gwoper:gateway 644$' "$(gw "stat -c '%U:%G %a' /etc/ca-gateway/link.conf")"
+check "operator starts it without a password" 'exit=0$' "$(as gwoper "sudo -n systemctl start ${UNIT}")"
+check "operator enables it" 'exit=0$' "$(as gwoper "sudo -n systemctl enable ${UNIT}")"
+check "operator cannot start another unit" 'password is required.*exit=1$' "$(as gwoper "sudo -n systemctl start cron.service")"
+check "operator cannot add a second unit" 'password is required.*exit=1$' "$(as gwoper "sudo -n systemctl stop ${UNIT} dbus.service")"
+check "outsider cannot read the configuration" 'Permission denied.*exit=1$' "$(as outsider "cat /etc/ca-gateway/link.conf")"
+check "outsider cannot stop the gateway" 'password is required.*exit=1$' "$(as outsider "sudo -n systemctl stop ${UNIT}")"
+
+printf "%s\n" "== Access between the networks"
+wait_for listening 5064
+check "service runs as the service account" '^gateway-srv gateway$' "$(gw "ps -o user:20=,group:20= -C ca-gateway | xargs")"
+check "client has no direct path to the IOC" 'not found' "$(ca "${CLIENT}" "${IOC_IP}" 5064 caget -t -w 3 GWT:READ)"
+check "client reads through the gateway" '^11$' "$(client caget -t -w 5 GWT:READ)"
+check "PV outside the list is refused" 'not found' "$(client caget -t -w 5 GWT:SECRET)"
+check "write to a read-only PV is refused" 'Write access denied' "$(client caput -w 5 GWT:READ 99)"
+check "read-only PV keeps its value" '^11$' "$(at_ioc GWT:READ)"
+client caput -w 5 GWT:WRITE 55 >/dev/null
+sleep 1
+check "write to a writable PV reaches the IOC" '^55$' "$(at_ioc GWT:WRITE)"
+check "outsider reads the log" 'exit=0$' "$(as outsider "grep -c 'PV Gateway Version' /var/log/ca-gateway/link.log")"
+check "put log names the write" 'GWT:WRITE' "$(gw "cat /var/log/ca-gateway/link.putlog")"
+check "log owner and mode" '^gateway-srv:gateway 644 gateway-srv:gateway 644$' "$(gw "stat -c '%U:%G %a' /var/log/ca-gateway/link.log /var/log/ca-gateway/link.putlog | xargs")"
+
+printf "%s\n" "== Reload and restart"
+as gwoper "printf 'GWT:LATE ALLOW READONLY 1\n' >> /etc/ca-gateway/link.pvlist" >/dev/null
+check "new PV is refused before the reload" 'not found' "$(client caget -t -w 3 GWT:LATE)"
+check "operator reloads" 'exit=0$' "$(as gwoper "sudo -n systemctl reload ${UNIT}")"
+sleep 3
+check "new PV is served after the reload" '^44$' "$(client caget -t -w 10 GWT:LATE)"
+old_pid="$(gw "systemctl show -P MainPID ${UNIT}")"
+gw "systemctl kill -s KILL ${UNIT}" >/dev/null
+sleep 6
+wait_for listening 5064
+new_pid="$(gw "systemctl show -P MainPID ${UNIT}")"
+check "a killed gateway starts again" '^active changed$' "$(gw "systemctl is-active ${UNIT}") $([[ "${old_pid}" != "${new_pid}" ]] && printf changed)"
+check "put log of the earlier run is kept" 'GWT:WRITE' "$(gw "cat /var/log/ca-gateway/link.putlog.[0-9]*")"
+gw "cd /etc/ca-gateway && cp link.access good.access && printf 'ASG(WRITABLE { RULE(1,READ\n' > link.access" >/dev/null
+check "reload with an access syntax error reports success" 'exit=0$' "$(as gwoper "sudo -n systemctl reload ${UNIT}")"
+sleep 3
+client caput -w 5 GWT:WRITE 56 >/dev/null
+sleep 1
+check "earlier access rules stay in force" '^56$' "$(at_ioc GWT:WRITE)"
+check "log reports the rejected access file" 'Failed to install access security file' "$(gw "tail -n 20 /var/log/ca-gateway/link.log")"
+gw "cd /etc/ca-gateway && cat good.access > link.access && rm good.access && systemctl reload ${UNIT}" >/dev/null
+sleep 3
+check "log from the last reload on shows no failure" '^[^;]*Reading access security files$' "$(gw "tac /var/log/ca-gateway/link.log | sed '/Reading access security files/q' | tac")"
+client caput -w 5 GWT:WRITE 55 >/dev/null
+docker restart "${GW}" >/dev/null
+wait_for listening 5064
+check "enabled gateway starts at boot" '^11$' "$(client caget -t -w 10 GWT:READ)"
+
+printf "%s\n" "== Unsafe configuration"
+for bad in nolist noread noaddr; do
+    gw "cd /etc/ca-gateway && for x in conf pvlist access; do cp link.\$x ${bad}.\$x; done; sed -i 's/5064/5074/' ${bad}.conf" >/dev/null
+done
+gw "cd /etc/ca-gateway && rm nolist.pvlist && chown root:root noread.pvlist && chmod 600 noread.pvlist && sed -i '/SERVER_ADDR/d' noaddr.conf" >/dev/null
+for bad in nolist noread noaddr; do
+    check "${bad}: start reports the failure" 'exit=1$' "$(gw "systemctl start ca-gateway@${bad}.service; printf 'exit=%s' \$?")"
+    check "${bad}: gateway does not run" '^none$' "$(gw "pgrep -f 'prefix [^ ]*:${bad} ' || printf none")"
+    gw "systemctl stop ca-gateway@${bad}.service" >/dev/null
+done
+gw "printf 'ROOT_ONLY=1\nSERVER_ADDR=${GW_CLIENT_IP}\nCLIENT_ADDR=${IOC_IP}\nSERVER_PORT=5074\n' > /root/only.conf; chmod 600 /root/only.conf; cd /etc/ca-gateway && cp link.pvlist linked.pvlist && cp link.access linked.access" >/dev/null
+as gwoper "ln -s /root/only.conf /etc/ca-gateway/linked.conf; sudo -n systemctl start ca-gateway@linked.service" >/dev/null
+sleep 1
+check "configuration linked to a root-only file is refused" '^none .*linked.conf is not readable' "$(gw "pgrep -f 'prefix [^ ]*:linked ' || printf 'none '; journalctl --no-pager -o cat -u ca-gateway@linked.service")"
+gw "systemctl stop ca-gateway@linked.service" >/dev/null
+gw "cd /etc/ca-gateway && for x in conf pvlist access; do cp link.\$x badrule.\$x; done; printf 'SERVER_PORT=5074\nHOST=x\nNAME=x\nCONF=x\nLOG=x\n' >> badrule.conf; printf 'ASG(WRITABLE) { RULE(1,WRITE\n' > badrule.access; systemctl start ca-gateway@badrule.service" >/dev/null
+check "invalid access file: gateway answers" '^yes 1 55$' "$(wait_for listening 5074 && printf yes || printf no) $(gw "pgrep -c -f 'prefix [^ ]*:badrule '") $(ca "${CLIENT}" "${GW_CLIENT_IP}" 5074 caget -t -w 5 GWT:WRITE)"
+ca "${CLIENT}" "${GW_CLIENT_IP}" 5074 caput -w 5 GWT:WRITE 66 >/dev/null
+sleep 1
+check "invalid access file admits no write" '^55$' "$(at_ioc GWT:WRITE)"
+gw "systemctl stop ca-gateway@badrule.service" >/dev/null
+
+printf "%s\n" "== Removal"
+check "uninstall refuses while an instance runs" 'stop and disable' "$(gw "make -C /root/env uninstall")"
+check "operator stops and disables" 'exit=0$' "$(as gwoper "sudo -n systemctl stop ${UNIT} && sudo -n systemctl disable ${UNIT}")"
+check "stopped, not failed" '^inactive$' "$(gw "systemctl is-active ${UNIT}")"
+check "uninstall keeps configuration and logs" 'Removed.*kept$' "$(gw "make -C /root/env uninstall && test ! -e /opt/ca-gateway -a -s /etc/ca-gateway/link.conf -a -s /var/log/ca-gateway/link.log && printf kept")"
+
+printf "%s\n" "checks: ${total}, failures: ${fails}"
+[[ ${fails} -eq 0 ]]

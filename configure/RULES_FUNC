@@ -1,0 +1,16 @@
+ifndef VERBOSE
+  QUIET := @
+endif
+
+ifdef DEBUG_SHELL
+  SHELL = /bin/sh -x
+endif
+
+# Stops with a message unless the file exists
+# 1 : file
+# 2 : message
+define require_file
+test -f "$(1)" || { printf '%s\n' "error: $(1) not found. $(2)" >&2; exit 1; }
+endef
+
+VARS_EXCLUDES+=QUIET SHELL require_file
