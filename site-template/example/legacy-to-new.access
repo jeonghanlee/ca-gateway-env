@@ -1,0 +1,10 @@
+# Addresses on the new network that can write. Every host there can read.
+HAG(writers) { 203.0.113.30 }
+
+ASG(DEFAULT) {
+    RULE(1,READ)
+    RULE(1,WRITE,TRAPWRITE) { HAG(writers) }
+}
+ASG(READONLY) {
+    RULE(1,READ)
+}

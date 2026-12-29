@@ -25,7 +25,8 @@ readonly SELINUX_STATE="/sys/fs/selinux/enforce"
 readonly GATEWAY_BIN="${INSTALL_LOCATION}/bin/ca-gateway"
 readonly START_BIN="${INSTALL_LOCATION}/bin/start-gateway"
 readonly SHARE_DIR="${INSTALL_LOCATION}/share"
-readonly SHARE_FILES=(gateway.command example.conf example.pvlist example.access)
+readonly EXAMPLE_FILES=({example,legacy-to-new,new-to-legacy}.{conf,pvlist,access})
+readonly SHARE_FILES=(gateway.command "${EXAMPLE_FILES[@]}")
 readonly LABELED_PATHS=("${INSTALL_LOCATION}" "${UNIT_FILE}" "${SUDOERS_FILE}" "${LOGROTATE_FILE}")
 
 TEMPLATE_DIR="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")/site-template"
@@ -112,8 +113,8 @@ function do_install {
 
     deploy start-gateway.in "${START_BIN}" 0755 bash -n
     deploy gateway.command "${SHARE_DIR}/gateway.command" 0644
-    for name in conf pvlist access; do
-        deploy "example/example.${name}" "${SHARE_DIR}/example.${name}" 0644
+    for name in "${EXAMPLE_FILES[@]}"; do
+        deploy "example/${name}" "${SHARE_DIR}/${name}" 0644
     done
     deploy "${sudoers_template}" "${SUDOERS_FILE}" 0440 visudo -cf
     deploy ca-gateway.logrotate.in "${LOGROTATE_FILE}" 0644 logrotate -d

@@ -1,12 +1,13 @@
 APPNAME:=ca-gateway
 
 ## Where the Source repository SRC_URL/SRC_NAME
-SRC_URL:=https://github.com/epics-extensions
+SRC_URL:=https://github.com/jeonghanlee
 SRC_NAME:=$(APPNAME)
 
-## The source tag, and the commit it must resolve to. Override both together.
-SRC_TAG:=v2.2.0
-SRC_COMMIT:=34efd32f12e410afe32f2772fc2b787674640c53
+## The source tag or branch, and the commit it must resolve to. Override both
+## together. This branch adds the option -check_client_ip to upstream master.
+SRC_TAG:=check-client-ip
+SRC_COMMIT:=ccc4f84a105f7096ff93bbf6fd559c78dbf6b571
 
 -include $(TOP)/../RELEASE.local
 -include $(TOP)/configure/RELEASE.local

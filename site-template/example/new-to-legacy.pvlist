@@ -1,0 +1,5 @@
+# Every PV is served. DEFAULT admits writes from the listed addresses only.
+EVALUATION ORDER ALLOW, DENY
+.*                      ALLOW DEFAULT  1
+# The PVs that control this gateway, such as quitFlag, admit no write.
+.*:new-to-legacy:.*   ALLOW READONLY 1

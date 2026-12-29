@@ -8,9 +8,11 @@ Access (CA) gateway from source with `make`, and installs it as a `systemd`
 service. One host can run several gateways, each with its own addresses,
 process variable (PV) list, and access rules.
 
-The source is [ca-gateway](https://github.com/epics-extensions/ca-gateway)
-2.2.0, pinned by tag and commit in `configure/RELEASE`. EPICS base and the
-portable CA server module (PCAS) come from an installed
+The source is the branch `check-client-ip` of a
+[ca-gateway fork](https://github.com/jeonghanlee/ca-gateway), pinned by commit in
+`configure/RELEASE`. It adds the option `-check_client_ip` to the
+[upstream source](https://github.com/epics-extensions/ca-gateway) after release
+2.2.0. EPICS base and the portable CA server module (PCAS) come from an installed
 [EPICS-env](https://github.com/jeonghanlee/EPICS-env) tree.
 
 ## Scope
@@ -18,7 +20,10 @@ portable CA server module (PCAS) come from an installed
 - Verified platforms: Debian 13 and Rocky Linux 8.10, with EPICS base 7.0.10 and
   PCAS `e075fd4`. The test runs in containers. The service is also verified on a
   Rocky Linux 8.10 virtual machine that enforces SELinux.
-- PVAccess gateways, firewall rules, and network settings are not covered.
+- Two networks in both directions are verified on Debian 13, with EPICS base
+  7.0.11 and a PCAS that supports the check of client addresses.
+- The installation sets no firewall rules and no network settings. PVAccess
+  gateways are not covered.
 
 ## Prerequisites
 
@@ -53,6 +58,14 @@ portable CA server module (PCAS) come from an installed
 
    `<tree_path>` is the directory that holds `<version>/<os>/<base>`. Without
    this file, the build uses `~/EPICS-env-distribution`.
+
+   The build uses the tree of version 1.5.0 and EPICS base 7.0.10. For another
+   tree, add its version and base:
+
+   ```bash
+   echo "EPICS_ENV_VERSION=<version>" >> configure/CONFIG_SITE.local
+   echo "EPICS_ENV_BASE=<base>" >> configure/CONFIG_SITE.local
+   ```
 
 3. Clone the gateway source and check its commit:
 
@@ -137,8 +150,19 @@ to 64 letters, digits, `_`, and `-`, and does not start with `-`.
 
    `<server_address>` is the `SERVER_ADDR` of the instance. Append `:<port>` when
    its `SERVER_PORT` is not 5064. `caget` is a program of EPICS base. When it
-   reports `not found`, check that the firewall of the gateway host admits TCP
-   and UDP on the `SERVER_PORT`. Rocky Linux runs `firewalld` by default.
+   reports `not found`, check the firewall of the gateway host. Rocky Linux runs
+   `firewalld` by default. It must admit TCP and UDP to the `SERVER_PORT`. When
+   `CLIENT_ADDR` is a broadcast address, it must also admit the answers of the
+   IOCs, which come as UDP from the `CLIENT_PORT`. These commands do so for the
+   default ports:
+
+   ```bash
+   sudo firewall-cmd --permanent --add-port=5064/tcp --add-port=5064/udp
+   sudo firewall-cmd --permanent --add-source-port=5064/udp
+   sudo firewall-cmd --reload
+   ```
+
+   They need root permission, which the `gateway` group does not give.
 
 6. After a change of the PV list or access rules, reload the instance:
 
@@ -158,6 +182,89 @@ to 64 letters, digits, `_`, and `-`, and does not start with `-`.
    even when `<name>.access` has a syntax error. The output then holds the line
    `Failed to install access security file`, and the earlier access rules are in
    force. Correct the file and reload again.
+
+## Connect two networks in both directions
+
+Two instances on one gateway host let every host of two networks read the PVs of
+the other network. Only the addresses that you list can write. The two networks
+are called `legacy` and `new` here:
+
+| Instance | Clients | IOCs | Listed writers |
+| --- | --- | --- | --- |
+| `legacy-to-new` | new network | legacy network | Addresses on the new network |
+| `new-to-legacy` | legacy network | new network | Addresses on the legacy network |
+
+### Prerequisites
+
+- The gateway host has one address on each network, and does not forward IP
+  packets between them. Otherwise hosts can reach the IOCs of the other network
+  without the gateway, and the write limit has no effect. This command prints `0`
+  when the host forwards no packets:
+
+  ```bash
+  cat /proc/sys/net/ipv4/ip_forward
+  ```
+
+  Programs such as Docker turn forwarding on. Without such a program, these
+  commands turn it off, now and at every boot:
+
+  ```bash
+  echo 'net.ipv4.ip_forward = 0' | sudo tee /etc/sysctl.d/90-ca-gateway.conf
+  sudo sysctl --system
+  ```
+- The PCAS of the tree supports the check of client addresses. This command
+  prints a line when it does:
+
+  ```bash
+  grep CAS_HAS_CHECK_CLIENT_IP <tree_path>/<version>/<os>/<base>/modules/pcas/include/casdef.h
+  ```
+
+  EPICS-env supports it since commit `c43bf39`. EPICS-env-distribution 1.5.0
+  does not, and the gateway then stops with `Bad option: -check_client_ip`. In
+  that case, build a tree with EPICS-env, select it as in step 2 of
+  [Build the gateway](#build-the-gateway), and build and install the gateway
+  again.
+- The firewall of the gateway host admits Channel Access on both networks, as in
+  step 5 of [Run a gateway instance](#run-a-gateway-instance).
+
+### Procedure
+
+1. Copy the files of both instances:
+
+   ```bash
+   cp /opt/ca-gateway/share/legacy-to-new.* /opt/ca-gateway/share/new-to-legacy.* /etc/ca-gateway/
+   ```
+
+2. In both `.conf` files, set the addresses of your networks:
+
+   | File | `SERVER_ADDR` | `CLIENT_ADDR` |
+   | --- | --- | --- |
+   | `legacy-to-new.conf` | Gateway host on the new network | Broadcast address of the legacy network |
+   | `new-to-legacy.conf` | Gateway host on the legacy network | Broadcast address of the new network |
+
+3. In both `.access` files, list the addresses that can write in
+   `HAG(writers)`, separated by commas.
+
+4. Start both instances, and enable them for the next boot:
+
+   ```bash
+   sudo systemctl start ca-gateway@legacy-to-new.service
+   sudo systemctl start ca-gateway@new-to-legacy.service
+   sudo systemctl enable ca-gateway@legacy-to-new.service
+   sudo systemctl enable ca-gateway@new-to-legacy.service
+   ```
+
+### Verification
+
+Check that both instances compare client addresses:
+
+```bash
+grep 'Access security checks' /var/log/ca-gateway/legacy-to-new.log /var/log/ca-gateway/new-to-legacy.log
+```
+
+Each file prints `Access security checks the client IP address`. Then read a PV
+of the other network from a host of each network, as in step 5 of
+[Run a gateway instance](#run-a-gateway-instance).
 
 ## Permissions
 
@@ -191,22 +298,33 @@ to 64 letters, digits, `_`, and `-`, and does not start with `-`.
   after 10 starts within 120 seconds. It refuses another start until that time
   has passed.
 - **Identity.** CA carries no authentication. The gateway takes the user and
-  host names that a client sends, so limit who can reach a writable instance
-  by network address.
+  host names that a client sends, and a client can send any name. With
+  `-check_client_ip`, the access file compares the address of the client
+  connection instead, and the put log shows this address. Every program on a
+  listed host can then write.
+- **Opposite instances.** An instance with `-signore` ignores searches from its
+  own `SERVER_ADDR`. This prevents a loop between two opposite gateways. Clients
+  on the gateway host itself then get no answer from that instance.
+- **Control PVs.** Each instance serves PVs that control it, such as
+  `<host>:<name>:quitFlag`, which stops the gateway. A PV list that admits every
+  name needs a separate line that makes them read-only, as in
+  `legacy-to-new.pvlist`.
 
 ## Test
 
 The test needs Docker and the EPICS-env tree. It starts privileged containers
-that stand for the gateway host, an IOC, and a client on two networks, and
-removes them at the end:
+that stand for the gateway host, IOCs, and clients on two networks, and removes
+them at the end:
 
 ```bash
-tests/service.bash <os> <tree_path>
+tests/service.bash <os> <tree_path> <base>
 ```
 
 `<os>` is `debian-13` or `rocky-8.10`, and `<tree_path>` must hold
-`1.5.0/<os>/7.0.10`. Without `<tree_path>`, the test uses
-`~/EPICS-env-distribution`. The last line of a successful run ends with
+`1.5.0/<os>/<base>`. Without `<base>`, the test uses 7.0.10, and without
+`<tree_path>` also `~/EPICS-env-distribution`. When the PCAS of the tree does not
+support the check of client addresses, the test of both directions only checks
+that the gateway refuses the option. The last line of a successful run ends with
 `failures: 0`.
 
 ## License

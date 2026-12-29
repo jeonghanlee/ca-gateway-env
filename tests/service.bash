@@ -3,19 +3,23 @@
 # Installs the gateway service in a disposable container between two container
 # networks and checks access, permissions, and restarts.
 #
-# Usage: tests/service.bash debian-13|rocky-8.10 [<directory that holds <version>/<os>/<base>>]
+# Usage: tests/service.bash debian-13|rocky-8.10 [<directory that holds <version>/<os>/<base>> [<base>]]
 #
 set -uo pipefail
 
 TOP="$(dirname "$(dirname "$(readlink -f "$0")")")"
 OS="${1:-}"
 EPICS_ENV_PATH="$(readlink -f "${2:-${HOME}/EPICS-env-distribution}")"
-readonly TOP OS EPICS_ENV_PATH
-readonly TREE="/opt/epics/1.5.0/${OS}/7.0.10"
+EPICS_ENV_BASE="${3:-7.0.10}"
+readonly TOP OS EPICS_ENV_PATH EPICS_ENV_BASE
+readonly TREE="/opt/epics/1.5.0/${OS}/${EPICS_ENV_BASE}"
 readonly IMAGE="gwtest:${OS}"
 readonly GW="gwtest-gw" IOC="gwtest-ioc" CLIENT="gwtest-client" NET_IOC="gwtest-ioc-net" NET_CLIENT="gwtest-client-net"
+readonly NEW_IOC="gwtest-new-ioc" NEW_FAKE="gwtest-new-fake" LEGACY_FAKE="gwtest-legacy-fake"
 readonly GW_IOC_IP="192.0.2.10" IOC_IP="192.0.2.20" GW_CLIENT_IP="203.0.113.10" CLIENT_IP="203.0.113.20"
+readonly NEW_IOC_IP="203.0.113.30" NEW_FAKE_IP="203.0.113.40" LEGACY_FAKE_IP="192.0.2.40"
 readonly UNIT="ca-gateway@link.service"
+readonly TWO_WAY="ca-gateway@legacy-to-new.service ca-gateway@new-to-legacy.service"
 # sudo asks for a password when no rule matches, and names the command when a
 # refusing rule matches.
 readonly REFUSED='(password is required|is not allowed to execute).*exit=1$'
@@ -23,7 +27,7 @@ fails=0
 total=0
 
 function cleanup {
-    docker rm --force "${GW}" "${IOC}" "${CLIENT}" >/dev/null 2>&1
+    docker rm --force "${GW}" "${IOC}" "${CLIENT}" "${NEW_IOC}" "${NEW_FAKE}" "${LEGACY_FAKE}" >/dev/null 2>&1
     docker network rm "${NET_IOC}" "${NET_CLIENT}" >/dev/null 2>&1
 }
 
@@ -50,6 +54,7 @@ function ca {
 }
 function client { ca "${CLIENT}" "${GW_CLIENT_IP}" 5064 "$@"; }
 function at_ioc { ca "${IOC}" 127.0.0.1 5064 caget -t -w 3 "$1"; }
+function at_new_ioc { ca "${NEW_IOC}" 127.0.0.1 5064 caget -t -w 3 "$1"; }
 
 function wait_for {
     local i
@@ -62,7 +67,7 @@ function wait_for {
 function listening { gw "ss -ltnH" | grep -qF "${GW_CLIENT_IP}:$1 "; }
 
 if [[ ! -f "${TOP}/tests/Dockerfile.${OS}" ]]; then
-    printf "usage: %s debian-13|rocky-8.10 [<tree_path>]\n" "$0" >&2
+    printf "usage: %s debian-13|rocky-8.10 [<tree_path> [<base_version>]]\n" "$0" >&2
     exit 2
 fi
 if [[ ! -d "${EPICS_ENV_PATH}${TREE#/opt/epics}/base" ]]; then
@@ -87,7 +92,7 @@ wait_for gw "systemctl is-system-running | grep -E 'running|degraded'"
 
 printf "%s\n" "== Build and install"
 gw "mkdir /root/env && cd /src && cp -r LICENSE Makefile bin configure site-template /root/env/" >/dev/null
-if ! out="$(gw "make -C /root/env init build EPICS_ENV_PATH=/opt/epics")"; then
+if ! out="$(gw "make -C /root/env init build EPICS_ENV_PATH=/opt/epics EPICS_ENV_BASE=${EPICS_ENV_BASE}")"; then
     tail -n 20 <<< "${out}" >&2
     exit 1
 fi
@@ -175,6 +180,42 @@ ca "${CLIENT}" "${GW_CLIENT_IP}" 5074 caput -w 5 GWT:WRITE 66 >/dev/null
 sleep 1
 check "invalid access file admits no write" '^55$' "$(at_ioc GWT:WRITE)"
 gw "systemctl stop ca-gateway@badrule.service" >/dev/null
+
+printf "%s\n" "== Two networks, both directions"
+gw "systemctl stop ${UNIT}; cd /etc/ca-gateway && cp /opt/ca-gateway/share/legacy-to-new.* /opt/ca-gateway/share/new-to-legacy.* . && systemctl start ${TWO_WAY}" >/dev/null
+if grep -q CAS_HAS_CHECK_CLIENT_IP "${EPICS_ENV_PATH}${TREE#/opt/epics}/modules/pcas/include/casdef.h"; then
+    docker run -d --name "${NEW_IOC}" --network "${NET_CLIENT}" --ip "${NEW_IOC_IP}" "${mounts[@]}" "${IMAGE}" \
+        "${TREE}/base/bin/linux-x86_64/softIoc" -S -d /src/tests/test-new.db >/dev/null || exit 2
+    # Each of these hosts sends the address of the allowed writer as its host name.
+    docker run -d --name "${NEW_FAKE}" --hostname "${NEW_IOC_IP}" --network "${NET_CLIENT}" --ip "${NEW_FAKE_IP}" "${mounts[@]}" "${IMAGE}" sleep infinity >/dev/null || exit 2
+    docker run -d --name "${LEGACY_FAKE}" --hostname "${IOC_IP}" --network "${NET_IOC}" --ip "${LEGACY_FAKE_IP}" "${mounts[@]}" "${IMAGE}" sleep infinity >/dev/null || exit 2
+    wait_for listening 5064
+    check "both instances run" '^active active$' "$(gw "systemctl is-active ${TWO_WAY} | xargs")"
+    check "new network reads a legacy PV" '^11$' "$(client caget -t -w 10 GWT:READ)"
+    check "legacy network reads a new PV" '^77$' "$(ca "${LEGACY_FAKE}" "${GW_IOC_IP}" 5064 caget -t -w 10 GWT:NEW)"
+    ca "${NEW_IOC}" "${GW_CLIENT_IP}" 5064 caput -w 5 GWT:WRITE 81 >/dev/null
+    check "allowed address writes from new to legacy" '^81$' "$(at_ioc GWT:WRITE)"
+    ca "${IOC}" "${GW_IOC_IP}" 5064 caput -w 5 GWT:NEW 82 >/dev/null
+    check "allowed address writes from legacy to new" '^82$' "$(at_new_ioc GWT:NEW)"
+    check "another address on the new network cannot write" 'Write access denied' "$(client caput -w 5 GWT:WRITE 83)"
+    check "a sent host name gives no write from new to legacy" 'Write access denied' "$(ca "${NEW_FAKE}" "${GW_CLIENT_IP}" 5064 caput -w 5 GWT:WRITE 84)"
+    check "a sent host name gives no write from legacy to new" 'Write access denied' "$(ca "${LEGACY_FAKE}" "${GW_IOC_IP}" 5064 caput -w 5 GWT:NEW 85)"
+    check "refused writes change no value" '^81 82$' "$(at_ioc GWT:WRITE) $(at_new_ioc GWT:NEW)"
+    check "the gateways form no loop" 'not found' "$(ca "${LEGACY_FAKE}" "${GW_IOC_IP}" 5064 caget -t -w 5 GWT:READ)"
+    check "allowed address cannot stop the gateway" 'Write access denied' "$(ca "${NEW_IOC}" "${GW_CLIENT_IP}" 5064 caput -w 5 "$(gw hostname):legacy-to-new:quitFlag" 1)"
+    check "put log names the address of the writer" "@${NEW_IOC_IP} GWT:WRITE" "$(gw "cat /var/log/ca-gateway/legacy-to-new.putlog")"
+    gw "sed -i 's/${NEW_IOC_IP}/${CLIENT_IP}/' /etc/ca-gateway/legacy-to-new.access && systemctl reload ca-gateway@legacy-to-new.service" >/dev/null
+    sleep 3
+    client caput -w 5 GWT:WRITE 86 >/dev/null
+    check "a reload moves the write permission" '^86 .*Write access denied' "$(at_ioc GWT:WRITE) $(ca "${NEW_IOC}" "${GW_CLIENT_IP}" 5064 caput -w 5 GWT:WRITE 87)"
+    docker restart "${IOC}" >/dev/null
+    check "new network reads a restarted legacy IOC" '^11$' "$(wait_for client caget -t -w 2 GWT:READ; client caget -t -w 5 GWT:READ)"
+else
+    sleep 2
+    check "without PCAS support the gateway refuses -check_client_ip" '^0 .*Bad option: -check_client_ip' "$(gw "pgrep -c -x ca-gateway; journalctl --no-pager -o cat -u ca-gateway@legacy-to-new.service | grep -m 1 'Bad option'" | xargs)"
+fi
+gw "systemctl stop ${TWO_WAY}; systemctl start ${UNIT}" >/dev/null
+wait_for listening 5064
 
 printf "%s\n" "== Removal"
 check "uninstall refuses while an instance runs" 'stop and disable' "$(gw "make -C /root/env uninstall")"
