@@ -15,9 +15,9 @@ readonly TOP OS EPICS_ENV_PATH EPICS_ENV_BASE
 readonly TREE="/opt/epics/1.5.0/${OS}/${EPICS_ENV_BASE}"
 readonly IMAGE="gwtest:${OS}"
 readonly GW="gwtest-gw" IOC="gwtest-ioc" CLIENT="gwtest-client" NET_IOC="gwtest-ioc-net" NET_CLIENT="gwtest-client-net"
-readonly NEW_IOC="gwtest-new-ioc" NEW_FAKE="gwtest-new-fake" LEGACY_FAKE="gwtest-legacy-fake"
+readonly GUARDED="gwtest-guarded" NEW_IOC="gwtest-new-ioc" NEW_FAKE="gwtest-new-fake" LEGACY_FAKE="gwtest-legacy-fake"
 readonly GW_IOC_IP="192.0.2.10" IOC_IP="192.0.2.20" GW_CLIENT_IP="203.0.113.10" CLIENT_IP="203.0.113.20"
-readonly NEW_IOC_IP="203.0.113.30" NEW_FAKE_IP="203.0.113.40" LEGACY_FAKE_IP="192.0.2.40"
+readonly GUARDED_IP="192.0.2.25" NEW_IOC_IP="203.0.113.30" NEW_FAKE_IP="203.0.113.40" LEGACY_FAKE_IP="192.0.2.40"
 readonly UNIT="ca-gateway@link.service"
 readonly TWO_WAY="ca-gateway@legacy-to-new.service ca-gateway@new-to-legacy.service"
 # sudo asks for a password when no rule matches, and names the command when a
@@ -27,7 +27,7 @@ fails=0
 total=0
 
 function cleanup {
-    docker rm --force "${GW}" "${IOC}" "${CLIENT}" "${NEW_IOC}" "${NEW_FAKE}" "${LEGACY_FAKE}" >/dev/null 2>&1
+    docker rm --force "${GW}" "${IOC}" "${CLIENT}" "${GUARDED}" "${NEW_IOC}" "${NEW_FAKE}" "${LEGACY_FAKE}" >/dev/null 2>&1
     docker network rm "${NET_IOC}" "${NET_CLIENT}" >/dev/null 2>&1
 }
 
@@ -63,6 +63,30 @@ function wait_for {
         sleep 1
     done
     return 1
+}
+# Starts an IOC with its own access rules: access security file
+function start_guarded {
+    docker rm --force "${GUARDED}" >/dev/null 2>&1
+    docker run -d --name "${GUARDED}" --network "${NET_IOC}" --ip "${GUARDED_IP}" -e ACF="$1" "${mounts[@]}" "${IMAGE}" \
+        "${TREE}/base/bin/linux-x86_64/softIoc" -S /src/tests/guarded.cmd >/dev/null || exit 2
+    wait_for client caget -t -w 2 GWT:GUARDED
+}
+
+# Stops units, starts them again while two hosts listen, and prints the beacons of
+# the first 20 s, as "<count at the first host> <count at the second host> <repeated numbers>"
+# Arguments: units, then host and sender address of each of the two listeners
+function beacons {
+    local units="$1" first second
+    gw "systemctl stop ${units}" >/dev/null
+    exec 3< <(docker exec "$2" perl /src/tests/beacons.pl "$3" 20)
+    exec 4< <(docker exec "$4" perl /src/tests/beacons.pl "$5" 20)
+    sleep 1
+    gw "systemctl start ${units}" >/dev/null
+    first="$(cat <&3)"
+    second="$(cat <&4)"
+    exec 3<&- 4<&-
+    printf "%s %s %s" "$(grep -c . <<< "${first}")" "$(grep -c . <<< "${second}")" \
+        "$(printf "%s\n" "${first}" | sort | uniq -d | grep -c .)"
 }
 function listening { gw "ss -ltnH" | grep -qF "${GW_CLIENT_IP}:$1 "; }
 
@@ -159,6 +183,22 @@ docker restart "${GW}" >/dev/null
 wait_for listening 5064
 check "enabled gateway starts at boot" '^11$' "$(client caget -t -w 10 GWT:READ)"
 
+printf "%s\n" "== Beacons"
+check "beacons reach the client and not the IOC" '^[1-9][0-9]* 0 0$' "$(beacons "${UNIT}" "${CLIENT}" "${GW_CLIENT_IP}" "${IOC}" "${GW_IOC_IP}")"
+gw "echo 'EPICS_CAS_BEACON_ADDR_LIST=${IOC_IP}' >> /etc/ca-gateway/link.conf" >/dev/null
+check "beacons also reach an address in the list" '^[1-9][0-9]* [1-9][0-9]* 0$' "$(beacons "${UNIT}" "${CLIENT}" "${GW_CLIENT_IP}" "${IOC}" "${GW_IOC_IP}")"
+gw "sed -i '/^EPICS_CAS_BEACON/d' /etc/ca-gateway/link.conf && systemctl restart ${UNIT}" >/dev/null
+wait_for listening 5064
+
+printf "%s\n" "== IOC with its own access rules"
+start_guarded /src/tests/guarded-other.acf
+check "IOC that does not admit the gateway host refuses the write" 'Write access denied' "$(client caput -w 5 GWT:GUARDED 62)"
+start_guarded /src/site-template/example/ioc.acf
+client caput -w 5 GWT:GUARDED 63 >/dev/null
+sleep 1
+check "IOC that admits the gateway host takes the write" '^63$' "$(ca "${GUARDED}" 127.0.0.1 5064 caget -t -w 3 GWT:GUARDED)"
+check "IOC refuses a direct write from another host" 'Write access denied' "$(ca "${IOC}" "${GUARDED_IP}" 5064 caput -w 5 GWT:GUARDED 64)"
+
 printf "%s\n" "== Unsafe configuration"
 for bad in nolist noread noaddr; do
     gw "cd /etc/ca-gateway && for x in conf pvlist access; do cp link.\$x ${bad}.\$x; done; sed -i 's/5064/5074/' ${bad}.conf" >/dev/null
@@ -208,6 +248,7 @@ if grep -q CAS_HAS_CHECK_CLIENT_IP "${EPICS_ENV_PATH}${TREE#/opt/epics}/modules/
     sleep 3
     client caput -w 5 GWT:WRITE 86 >/dev/null
     check "a reload moves the write permission" '^86 .*Write access denied' "$(at_ioc GWT:WRITE) $(ca "${NEW_IOC}" "${GW_CLIENT_IP}" 5064 caput -w 5 GWT:WRITE 87)"
+    check "opposite instances send no beacon twice" '^[1-9][0-9]* [1-9][0-9]* 0$' "$(beacons "${TWO_WAY}" "${CLIENT}" "${GW_CLIENT_IP}" "${LEGACY_FAKE}" "${GW_IOC_IP}")"
     docker restart "${IOC}" >/dev/null
     check "new network reads a restarted legacy IOC" '^11$' "$(wait_for client caget -t -w 2 GWT:READ; client caget -t -w 5 GWT:READ)"
 else

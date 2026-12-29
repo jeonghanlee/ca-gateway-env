@@ -1,0 +1,12 @@
+# Access rules for an IOC that takes writes through a gateway. To the IOC, such a
+# write comes from the gateway host. The IOC must set asCheckClientIP to 1 before
+# iocInit; otherwise it compares the host name that the gateway sends.
+
+# Address of the gateway host on the network of this IOC. Add every other host
+# that writes to the IOC directly.
+HAG(gateway) { 192.0.2.10 }
+
+ASG(DEFAULT) {
+    RULE(1,READ)
+    RULE(1,WRITE) { HAG(gateway) }
+}

@@ -25,7 +25,7 @@ readonly SELINUX_STATE="/sys/fs/selinux/enforce"
 readonly GATEWAY_BIN="${INSTALL_LOCATION}/bin/ca-gateway"
 readonly START_BIN="${INSTALL_LOCATION}/bin/start-gateway"
 readonly SHARE_DIR="${INSTALL_LOCATION}/share"
-readonly EXAMPLE_FILES=({example,legacy-to-new,new-to-legacy}.{conf,pvlist,access})
+readonly EXAMPLE_FILES=({example,legacy-to-new,new-to-legacy}.{conf,pvlist,access} ioc.acf)
 readonly SHARE_FILES=(gateway.command "${EXAMPLE_FILES[@]}")
 readonly LABELED_PATHS=("${INSTALL_LOCATION}" "${UNIT_FILE}" "${SUDOERS_FILE}" "${LOGROTATE_FILE}")
 

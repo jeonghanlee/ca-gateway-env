@@ -245,6 +245,9 @@ are called `legacy` and `new` here:
 3. In both `.access` files, list the addresses that can write in
    `HAG(writers)`, separated by commas.
 
+   An IOC with its own access rules must also admit the gateway host, as
+   [Behavior to know](#behavior-to-know) describes.
+
 4. Start both instances, and enable them for the next boot:
 
    ```bash
@@ -297,6 +300,26 @@ of the other network from a host of each network, as in step 5 of
   address of the host. `systemd` starts it again every 5 seconds, and gives up
   after 10 starts within 120 seconds. It refuses another start until that time
   has passed.
+- **Beacons.** A client that lost its gateway searches again at once when it
+  receives a beacon of the restarted gateway. An instance sends its beacons to
+  the subnet of `SERVER_ADDR`. For a client behind a router, set
+  `EPICS_CAS_BEACON_ADDR_LIST` in `<name>.conf` to the address of the client.
+  Separate several addresses by spaces, inside one pair of quotation marks:
+
+  ```bash
+  EPICS_CAS_BEACON_ADDR_LIST="198.51.100.20 198.51.100.21"
+  ```
+
+  Restart the instance after the change. The firewall of a client must admit UDP
+  to port 5065.
+- **Access rules of an IOC.** To an IOC, a write through the gateway comes from
+  the gateway host. An IOC with its own access security file refuses it until the
+  file admits the address of the gateway host on the network of the IOC. For
+  `legacy-to-new` this is the address on the legacy network, and for
+  `new-to-legacy` the address on the new network.
+  `/opt/ca-gateway/share/ioc.acf` is an example for the owner of the IOC. The IOC
+  must set `asCheckClientIP` to 1 before `iocInit`, because otherwise it compares
+  a host name and not the address.
 - **Identity.** CA carries no authentication. The gateway takes the user and
   host names that a client sends, and a client can send any name. With
   `-check_client_ip`, the access file compares the address of the client

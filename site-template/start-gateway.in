@@ -19,10 +19,14 @@ for suffix in conf pvlist access; do
     [[ -r "@CONF_DIR@/$2.${suffix}" ]] || die "@CONF_DIR@/$2.${suffix} is not readable"
 done
 SERVER_ADDR="" CLIENT_ADDR="" SERVER_PORT="5064" CLIENT_PORT="5064" GATEWAY_ARGS=""
+# With -cip the gateway sends its beacons to the addresses that it searches, not
+# to its clients. These defaults send them to the subnet of SERVER_ADDR only.
+export EPICS_CAS_AUTO_BEACON_ADDR_LIST="YES"
 set -a
 # shellcheck source=/dev/null
 source "@CONF_DIR@/$2.conf"
 set +a
+export EPICS_CAS_BEACON_ADDR_LIST="${EPICS_CAS_BEACON_ADDR_LIST:-${SERVER_ADDR}}"
 
 # With an empty server address the gateway listens on every interface.
 [[ -n "${SERVER_ADDR}" ]] || die "SERVER_ADDR is not set in @CONF_DIR@/$2.conf"
