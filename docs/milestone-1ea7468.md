@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: M1 is implemented and reviewed, and its checks passed. When its commit is on `origin/master`, record the landing evidence in the Closure Evidence of M1 in `docs/milestone-1ea7468.md`, and set M1 to Complete.
+Next session entry point: M1 is on `origin/master` with commit `1f1d128`, but its GitHub Actions run 52651787306 (Debian 13) failed: `tests/service.bash` merged the output and the messages of a command in a varying order. When the commit that corrects this in `gw` and `as` of that test is on `origin/master`, and its runs for Debian 13 and Rocky Linux 8.10 passed, record both commits and these runs in the Closure Evidence of M1 in `docs/milestone-1ea7468.md`, and set M1 to Complete.
 
 ## Milestone
 
@@ -200,5 +200,112 @@ release tally.
 
 | Group | ID | Work unit | Type | Status | Ready | Deps | Done when / Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| Tests | M3 | Name the cause in the checks of refused starts | Milestone | Open | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
+| Tests | M4 | Replace the fixed waits of the service test | Milestone | Open | No | | `tests/service.bash` waits for an observable sign in place of each fixed wait that has one; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
 
 ### Backlog Details
+
+#### M3 - Name the cause in the checks of refused starts
+
+Origin: 1ea7468 / M3
+Identity History: none
+GitHub Issue: none
+Status: Open
+
+##### Summary
+
+The checks `nolist`, `noread`, and `noaddr` of `tests/service.bash` require only `exit=1`. A start that is refused for another reason passes them.
+
+##### Scope
+
+The three checks of refused starts in `tests/service.bash`: each also requires its own cause.
+
+Out of scope: the messages themselves, and other checks.
+
+##### Completion Criteria
+
+- Each check fails when its instance is refused for the cause of another one.
+
+##### Dependencies And Decisions
+
+- Open since 2026-12-30: priority and scope are not decided.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `tests/service.bash`: `noread` and `noaddr` require the message of `start-gateway` in the journal, which names the file or the variable. For `nolist`, `systemd` reports only `Assertion failed` and names no file, so this check requires that message and that the PV list is the only one of the three files that is missing; closed by T1 and T2.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | Run `tests/service.bash` | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes |
+| T2 | Integration | In a copy of the test, give each of the three instances the fault of another one. In a second copy, remove the access file of `nolist` and keep its PV list | Containers, Debian 13 and Rocky Linux 8.10 | The check of each changed instance fails |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+| T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M4 - Replace the fixed waits of the service test
+
+Origin: 1ea7468 / M4
+Identity History: none
+GitHub Issue: none
+Status: Open
+
+##### Summary
+
+`tests/service.bash` waits a fixed number of seconds at 12 places. On a slow host a step can need longer, and its check then fails without a defect.
+
+##### Scope
+
+The fixed waits of `tests/service.bash`, each with the check that reads the result.
+
+Out of scope: the 20 s for which the test counts beacons, and `tests/role.bash`.
+
+##### Completion Criteria
+
+- Each fixed wait that has an observable sign of completion waits for this sign, up to a stated limit.
+- Each fixed wait that stays has its reason in a comment.
+
+##### Dependencies And Decisions
+
+- Open since 2026-12-30: priority and scope are not decided.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `tests/service.bash`: name the sign of completion for each wait, such as a line in the log after a reload or the value at the IOC, and wait for it; closed by T1 and T2.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | Run `tests/service.bash` | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes |
+| T2 | Integration | Run a copy in which a step that a check waits for never completes | Containers, Debian 13 and Rocky Linux 8.10 | The check fails at its limit, and the later checks still run |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+| T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+
+##### Closure Evidence
+
+- none

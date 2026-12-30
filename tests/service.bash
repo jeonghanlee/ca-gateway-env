@@ -42,8 +42,10 @@ function check {
     fi
 }
 
-function gw { docker exec "${GW}" bash -c "$1" 2>&1; }
-function as { docker exec "${GW}" runuser -u "$1" -- bash -c "$2; printf 'exit=%s' \$?" 2>&1; }
+# docker exec carries stdout and stderr apart, so they are merged in the container to keep
+# their order.
+function gw { docker exec "${GW}" bash -c "exec 2>&1; $1" 2>&1; }
+function as { docker exec "${GW}" runuser -u "$1" -- bash -c "exec 2>&1; $2; printf 'exit=%s' \$?" 2>&1; }
 
 # Runs a CA client tool: container, address, port, command...
 function ca {
