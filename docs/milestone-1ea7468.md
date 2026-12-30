@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: M1 is on `origin/master` with commit `1f1d128`, but its GitHub Actions run 52651787306 (Debian 13) failed: `tests/service.bash` merged the output and the messages of a command in a varying order. When the commit that corrects this in `gw` and `as` of that test is on `origin/master`, and its runs for Debian 13 and Rocky Linux 8.10 passed, record both commits and these runs in the Closure Evidence of M1 in `docs/milestone-1ea7468.md`, and set M1 to Complete.
+Next session entry point: No milestone is assigned. Decide the priority of M3 and M4 in the Backlog of `docs/milestone-1ea7468.md`.
 
 ## Milestone
 
@@ -15,7 +15,7 @@ Next session entry point: M1 is on `origin/master` with commit `1f1d128`, but it
 
 | Group | ID | Work unit | Type | Status | Ready | Deps | Done when / Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Host setup | M1 | Install and configure a gateway host with an Ansible role | Milestone | In progress | No | M2, D1, D2 | One run of the role on a fresh Rocky Linux 8.10 or Debian 13 host installs both directions through the make targets and sets the firewall, routes, beacons, and forwarding; the access checks pass, a second run changes no setting, and a missing required value stops the run before any change; [detail](#m1---install-and-configure-a-gateway-host-with-an-ansible-role) |
+| Host setup | M1 | Install and configure a gateway host with an Ansible role | Milestone | Complete | No | M2, D1, D2 | One run of the role on a fresh Rocky Linux 8.10 or Debian 13 host installs both directions through the make targets and sets the firewall, routes, beacons, and forwarding; the access checks pass, a second run changes no setting, and a missing required value stops the run before any change; [detail](#m1---install-and-configure-a-gateway-host-with-an-ansible-role) |
 | Host setup | M2 | Send beacons to the clients and describe the access rules for IOCs | Milestone | Complete | No | D1 | Every instance sends beacons to the clients on its subnet without a setting, and to the addresses that its `.conf` file names; the README tells which address an IOC with its own access rules must admit, and a test shows both; [detail](#m2---send-beacons-to-the-clients-and-describe-the-access-rules-for-iocs) |
 
 ### Decisions
@@ -32,7 +32,7 @@ Next session entry point: M1 is on `origin/master` with commit `1f1d128`, but it
 Origin: 1ea7468 / M1
 Identity History: none
 GitHub Issue: none
-Status: In progress
+Status: Complete
 
 ##### Summary
 
@@ -126,7 +126,9 @@ These mutations of the role must each fail the named checks: no `-check_client_i
 
 ##### Closure Evidence
 
-- none
+- Commit `1f1d128` (role) and commit `16554ff` (order of the output in the tests) are on `origin/master`, observed 2026-12-30T03:16Z after a fetch.
+- The GitHub Actions runs 52669027187 (Debian 13) and 52669027182 (Rocky Linux 8.10) of `16554ff` passed with 51 checks each. They run `tests/service.bash`. The run 52651787306 (Debian 13) of `1f1d128` failed at one check of that test, which `16554ff` corrects.
+- The role test runs in no GitHub Actions workflow. Its results are the Verification Results above.
 
 #### M2 - Send beacons to the clients and describe the access rules for IOCs
 
