@@ -1,0 +1,18 @@
+# Written by the Ansible role ca_gateway.
+[Unit]
+Description=Routes of the Channel Access gateway host
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=5
+{% for route in GATEWAY_ROUTES %}
+ExecStart=/sbin/ip route replace {{ route.network }} via {{ route.via }}
+{% endfor %}
+
+[Install]
+WantedBy=multi-user.target

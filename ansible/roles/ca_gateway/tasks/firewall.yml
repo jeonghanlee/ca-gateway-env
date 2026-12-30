@@ -1,0 +1,44 @@
+---
+# The firewalld module needs python3-firewall in the Ansible interpreter, which Rocky 8
+# does not provide for python3.9, so firewall-cmd is used instead.
+- name: Read the permanent rules of the zone
+  ansible.builtin.command:
+    argv: [firewall-cmd, --permanent, "--zone={{ GATEWAY_FIREWALL_ZONE }}", --list-rich-rules]
+  register: ca_gateway_rules_now
+  changed_when: false
+
+- name: Read the running rules of the zone
+  ansible.builtin.command:
+    argv: [firewall-cmd, "--zone={{ GATEWAY_FIREWALL_ZONE }}", --list-rich-rules]
+  register: ca_gateway_rules_running
+  changed_when: false
+
+# An open connection survives the reload, so the host of a removed network would keep it.
+# Without the records, services.yml restarts both instances, also in a later run when this
+# one stops early.
+- name: Remove the records of both instances when a network was removed
+  ansible.builtin.file:
+    path: "{{ ca_gateway_state_dir }}/{{ item.name }}.start"
+    state: absent
+  loop: "{{ ca_gateway_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (ca_gateway_rules_now.stdout_lines + ca_gateway_rules_running.stdout_lines) | select('match', ca_gateway_own_rule) | difference(ca_gateway_rules) | length > 0
+
+- name: Add the missing rules
+  ansible.builtin.command:
+    argv: [firewall-cmd, --permanent, "--zone={{ GATEWAY_FIREWALL_ZONE }}", "--add-rich-rule={{ item }}"]
+  loop: "{{ ca_gateway_rules | difference(ca_gateway_rules_now.stdout_lines) }}"
+  changed_when: true
+
+- name: Remove the rules of networks that are not listed
+  ansible.builtin.command:
+    argv: [firewall-cmd, --permanent, "--zone={{ GATEWAY_FIREWALL_ZONE }}", "--remove-rich-rule={{ item }}"]
+  loop: "{{ ca_gateway_rules_now.stdout_lines | select('match', ca_gateway_own_rule) | difference(ca_gateway_rules) }}"
+  changed_when: true
+
+- name: Apply the rules
+  ansible.builtin.command:
+    argv: [firewall-cmd, --reload]
+  changed_when: true
+  when: ca_gateway_rules_running.stdout_lines | select('match', ca_gateway_own_rule) | sort != ca_gateway_rules | sort

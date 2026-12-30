@@ -1,0 +1,27 @@
+---
+- name: Write the files of each instance
+  ansible.builtin.template:
+    src: "instance.{{ item.1 }}.j2"
+    dest: "{{ ca_gateway_conf_dir }}/{{ item.0.name }}.{{ item.1 }}"
+    owner: root
+    group: "{{ ca_gateway_group }}"
+    mode: "0640"
+  loop: "{{ ca_gateway_instances | product(['conf', 'pvlist', 'access']) | list }}"
+  loop_control:
+    label: "{{ item.0.name }}.{{ item.1 }}"
+
+# For the owners of the IOCs; the gateway host does not use these files.
+- name: Write the access rules for the IOCs of each network
+  ansible.builtin.template:
+    src: ioc.acf.j2
+    dest: "{{ ca_gateway_conf_dir }}/ioc-{{ item.network }}.acf"
+    owner: root
+    group: "{{ ca_gateway_group }}"
+    mode: "0640"
+  loop:
+    - network: legacy
+      address: "{{ GATEWAY_LEGACY_ADDR }}"
+    - network: new
+      address: "{{ GATEWAY_NEW_ADDR }}"
+  loop_control:
+    label: "{{ item.network }}"

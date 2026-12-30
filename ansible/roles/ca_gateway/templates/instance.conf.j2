@@ -1,0 +1,8 @@
+# Written by the Ansible role ca_gateway. The next run replaces a change made here.
+# Serves the PVs of the {{ item.0.from }} network to clients of the {{ item.0.to }} network.
+SERVER_ADDR="{{ item.0.server }}"
+CLIENT_ADDR="{{ item.0.search | join(' ') }}"
+{% if item.0.beacons %}
+EPICS_CAS_BEACON_ADDR_LIST="{{ item.0.beacons | join(' ') }}"
+{% endif %}
+GATEWAY_ARGS="-check_client_ip -no_cache -signore ${SERVER_ADDR}"

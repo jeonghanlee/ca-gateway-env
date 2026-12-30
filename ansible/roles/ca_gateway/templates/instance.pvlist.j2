@@ -1,0 +1,5 @@
+# Written by the Ansible role ca_gateway. The next run replaces a change made here.
+EVALUATION ORDER ALLOW, DENY
+.* ALLOW DEFAULT 1
+# The PVs that control this gateway, such as quitFlag, admit no write.
+.*:{{ item.0.name }}:.* ALLOW READONLY 1

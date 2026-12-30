@@ -1,0 +1,188 @@
+---
+- name: Require a supported system
+  ansible.builtin.assert:
+    that: ca_gateway_os in ca_gateway_packages
+    quiet: true
+    fail_msg: "The role supports {{ ca_gateway_packages | join(' and ') }}, not {{ ca_gateway_os }}."
+
+- name: Read the addresses of the host
+  ansible.builtin.command:
+    argv: [ip, -o, -4, addr, show]
+  register: ca_gateway_addresses
+  changed_when: false
+
+- name: Require both gateway addresses on the host
+  ansible.builtin.assert:
+    that: ca_gateway_addresses.stdout is search(' inet ' ~ (lookup('ansible.builtin.vars', item) | regex_escape) ~ '/')
+    quiet: true
+    fail_msg: "{{ item }} {{ lookup('ansible.builtin.vars', item) }} is not an address of this host."
+  loop: [GATEWAY_LEGACY_ADDR, GATEWAY_NEW_ADDR]
+
+- name: Look for the path to each router
+  ansible.builtin.command:
+    argv: [ip, "-4", route, get, "{{ item }}"]
+  loop: "{{ GATEWAY_ROUTES | map(attribute='via') | unique }}"
+  register: ca_gateway_routers
+  changed_when: false
+  failed_when: false
+
+- name: Require each router on a subnet of the host
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+      - item.stdout is match('[0-9]')
+      - "' via ' not in item.stdout"
+    quiet: true
+    fail_msg: "The router {{ item.item }} in GATEWAY_ROUTES is not on a subnet of this host."
+  loop: "{{ ca_gateway_routers.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Look for the PCAS header of the tree
+  ansible.builtin.command:
+    argv: [grep, -c, CAS_HAS_CHECK_CLIENT_IP, "{{ ca_gateway_tree }}/modules/pcas/include/casdef.h"]
+  register: ca_gateway_pcas
+  changed_when: false
+  failed_when: false
+
+- name: Require a PCAS that supports the check of client addresses
+  ansible.builtin.assert:
+    that: ca_gateway_pcas.rc == 0
+    quiet: true
+    fail_msg: "{{ ca_gateway_tree }} has no PCAS that supports the check of client addresses. EPICS-env supports it since commit c43bf39."
+
+- name: Read the service states
+  ansible.builtin.service_facts:
+
+- name: Require an active firewalld
+  ansible.builtin.assert:
+    that: ansible_facts.services['firewalld.service'].state | default('absent') == 'running'
+    quiet: true
+    fail_msg: "firewalld is not active; install and start it before this role."
+
+- name: Refuse a host that runs Docker
+  ansible.builtin.assert:
+    that: ansible_facts.services['docker.service'].state | default('absent') != 'running'
+    quiet: true
+    fail_msg: "docker.service is active. Docker turns ip_forward on, and the host would then forward packets around the gateway."
+
+- name: Read the zone of each interface
+  ansible.builtin.command:
+    argv: [firewall-cmd, "--get-zone-of-interface={{ item }}"]
+  loop: "{{ ca_gateway_interfaces }}"
+  vars:
+    ca_gateway_wanted: "{{ [GATEWAY_LEGACY_ADDR, GATEWAY_NEW_ADDR] | map('regex_escape') | join('|') }}"
+    ca_gateway_interfaces: >-
+      {{ ca_gateway_addresses.stdout_lines | select('search', ' inet (' ~ ca_gateway_wanted ~ ')/')
+      | map('regex_replace', '^[0-9]+: +([^ ]+) .*$', '\1') | unique | list }}
+  register: ca_gateway_zones
+  changed_when: false
+  failed_when: false
+
+- name: Read the default zone
+  ansible.builtin.command:
+    argv: [firewall-cmd, --get-default-zone]
+  register: ca_gateway_default_zone
+  changed_when: false
+
+- name: Require both interfaces in the zone
+  ansible.builtin.assert:
+    that: ca_gateway_zone == GATEWAY_FIREWALL_ZONE
+    quiet: true
+    fail_msg: "The interface {{ item.item }} is in the zone {{ ca_gateway_zone }}, not in GATEWAY_FIREWALL_ZONE {{ GATEWAY_FIREWALL_ZONE }}."
+  loop: "{{ ca_gateway_zones.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  vars:
+    ca_gateway_zone: "{{ item.stdout if item.rc == 0 and item.stdout != 'no zone' else ca_gateway_default_zone.stdout }}"
+
+- name: Read all zones, permanent and running
+  ansible.builtin.command:
+    argv: "{{ ['firewall-cmd'] + item + ['--list-all-zones'] }}"
+  loop:
+    - [--permanent]
+    - []
+  loop_control:
+    label: "{{ item | join }}"
+  register: ca_gateway_all_zones
+  changed_when: false
+
+# firewalld applies the zone of a source before the zone of the interface, so the rules of
+# this role would not reach a host of that source.
+- name: Refuse sources in another zone
+  ansible.builtin.assert:
+    that: ca_gateway_other_sources | length == 0
+    quiet: true
+    fail_msg: "Zones other than {{ GATEWAY_FIREWALL_ZONE }} have sources, to which the rules of this role do not apply: {{ ca_gateway_other_sources | map('join', ' ') | join('; ') }}. Remove these sources, permanent and running."
+  vars:
+    ca_gateway_other_sources: >-
+      {{ ca_gateway_all_zones.results | map(attribute='stdout')
+      | map('regex_findall', '(?m)^([^ \n]+).*\n(?:  .*\n)*?  sources: +([^ \n].*)$') | flatten(levels=1)
+      | rejectattr(0, 'equalto', GATEWAY_FIREWALL_ZONE) | unique | list }}
+
+- name: Read what the zone opens, permanent and running
+  ansible.builtin.command:
+    argv: "{{ ['firewall-cmd', '--zone=' ~ GATEWAY_FIREWALL_ZONE] + item.0 + [item.1] }}"
+  loop: >-
+    {{ [['--permanent'], []] | product(['--list-rich-rules', '--query-port=5064/tcp', '--query-port=5064/udp',
+    '--query-port=5065/udp', '--query-source-port=5064/udp', '--query-protocol=tcp', '--query-protocol=udp',
+    '--list-services', '--list-all']) | list }}
+  loop_control:
+    label: "{{ item.0 | join }} {{ item.1 }}"
+  register: ca_gateway_zone_state
+  changed_when: false
+  failed_when: ca_gateway_zone_state.rc not in [0, 1]
+
+- name: Read the ports of each service of the zone and of its rules
+  ansible.builtin.command:
+    argv: [firewall-cmd, --permanent, "--service={{ item }}", --get-ports]
+  loop: >-
+    {{ ((ca_gateway_zone_state.results | selectattr('item.1', 'equalto', '--list-services')
+    | map(attribute='stdout') | join(' ') | split)
+    + (ca_gateway_zone_state.results | selectattr('item.1', 'equalto', '--list-rich-rules')
+    | map(attribute='stdout') | join(' ') | regex_findall('service name="([^"]+)"'))) | unique }}
+  register: ca_gateway_service_ports
+  changed_when: false
+
+# The role writes and removes only its own form of rule. Any other opening would keep
+# admitting a host that is not listed.
+- name: Refuse a zone that opens the Channel Access ports in another way
+  ansible.builtin.assert:
+    that: ca_gateway_openings | length == 0
+    quiet: true
+    fail_msg: "The zone {{ GATEWAY_FIREWALL_ZONE }} opens the Channel Access ports in another way than the rules of this role: {{ ca_gateway_openings | join('; ') }}. Remove this from the zone, permanent and running."
+  # A rule without a port, service, or protocol admits everything from its source.
+  vars:
+    ca_gateway_zone_services: "{{ ca_gateway_zone_state.results | selectattr('item.1', 'equalto', '--list-services') | map(attribute='stdout') | join(' ') | split }}"
+    ca_gateway_all_rules: "{{ ca_gateway_zone_state.results | selectattr('item.1', 'equalto', '--list-rich-rules') | map(attribute='stdout_lines') | flatten | unique }}"
+    ca_gateway_open_services: >-
+      {% for service in ca_gateway_service_ports.results %}
+      {% for port in service.stdout | regex_findall('([0-9]+)-?([0-9]*)/(?:tcp|udp)') %}
+      {% if port[0] | int <= 5065 and (port[1] or port[0]) | int >= 5064 %}{{ service.item }} {% endif %}
+      {% endfor %}{% endfor %}
+    ca_gateway_open_rules: >-
+      {% for rule in ca_gateway_all_rules
+      if rule is search(' accept') and rule is not search('family="ipv6"') and rule is not match(ca_gateway_own_rule) %}
+      {% set ports = rule | regex_findall(' port="([0-9]+)-?([0-9]*)"') %}
+      {% set services = rule | regex_findall('service name="([^"]+)"') %}
+      {% if (ports and ports[0][0] | int <= 5065 and (ports[0][1] or ports[0][0]) | int >= 5064)
+      or (services and services[0] in (ca_gateway_open_services | default('', true)).split())
+      or rule is search('protocol value="(tcp|udp|6|17)"')
+      or not (ports or services or rule is search('protocol value=|icmp-type name=')) %}{{ rule }};{% endif %}
+      {% endfor %}
+    ca_gateway_openings: >-
+      {{ (ca_gateway_zone_state.results | selectattr('item.1', 'match', '--query') | selectattr('rc', 'equalto', 0) | map(attribute='item.1') | map('regex_replace', '^--query-([a-z-]+)=', '\1 ') | list | unique)
+      + (['target ACCEPT'] if ca_gateway_zone_state.results | map(attribute='stdout') | select('search', 'target: ACCEPT') | list else [])
+      + ((ca_gateway_open_rules | default('', true)).split(';') | map('trim') | select | list)
+      + ((ca_gateway_open_services | default('', true)).split() | intersect(ca_gateway_zone_services) | list) }}
+
+- name: Refuse to remove the rules of a network that is not named as removed
+  ansible.builtin.assert:
+    that: ca_gateway_unnamed | length == 0
+    quiet: true
+    fail_msg: "This run would remove the firewall rules of networks that are in no list: {{ ca_gateway_unnamed | join(', ') }}. Add each to its list when it is missing by mistake, or to GATEWAY_NETWORKS_REMOVED when it was taken off on purpose."
+  vars:
+    ca_gateway_unnamed: >-
+      {{ ca_gateway_zone_state.results | selectattr('item.1', 'equalto', '--list-rich-rules') | map(attribute='stdout_lines') | flatten
+      | select('match', ca_gateway_own_rule) | map('regex_replace', ca_gateway_own_rule, '\1') | unique
+      | difference(ca_gateway_networks + GATEWAY_NETWORKS_REMOVED) }}

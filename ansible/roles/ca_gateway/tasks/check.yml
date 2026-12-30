@@ -1,0 +1,21 @@
+---
+- name: Check the installed files
+  ansible.builtin.command:
+    cmd: make install.check
+    chdir: "{{ ca_gateway_checkout_dir }}"
+  changed_when: false
+
+- name: Wait until each instance answers
+  ansible.builtin.wait_for:
+    host: "{{ item.server }}"
+    port: 5064
+    timeout: 30
+    msg: "ca-gateway@{{ item.name }}.service does not listen on {{ item.server }}. Read {{ '/var/log/ca-gateway/' ~ item.name ~ '.log' }}."
+  loop: "{{ ca_gateway_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Require that both instances run
+  ansible.builtin.command:
+    argv: [systemctl, is-active, ca-gateway@legacy-to-new.service, ca-gateway@new-to-legacy.service]
+  changed_when: false

@@ -20,10 +20,11 @@ The source is the branch `check-client-ip` of a
 - Verified platforms: Debian 13 and Rocky Linux 8.10, with EPICS base 7.0.10 and
   PCAS `e075fd4`. The test runs in containers. The service is also verified on a
   Rocky Linux 8.10 virtual machine that enforces SELinux.
-- Two networks in both directions are verified on Debian 13, with EPICS base
-  7.0.11 and a PCAS that supports the check of client addresses.
-- The installation sets no firewall rules and no network settings. PVAccess
-  gateways are not covered.
+- Two networks in both directions are verified on both systems in containers,
+  with a PCAS that supports the check of client addresses.
+- `make install` sets no firewall rules and no network settings. The
+  [Ansible role](#set-up-a-gateway-host-with-ansible) does. PVAccess gateways are
+  not covered.
 
 ## Prerequisites
 
@@ -269,6 +270,114 @@ Each file prints `Access security checks the client IP address`. Then read a PV
 of the other network from a host of each network, as in step 5 of
 [Run a gateway instance](#run-a-gateway-instance).
 
+## Set up a gateway host with Ansible
+
+The role `ansible/roles/ca_gateway` sets up a gateway host for the two networks of
+the section above from one set of variables. It runs the make targets of this
+repository, and also sets what they leave out: the firewall, the routes to
+further subnets, and the forwarding of packets.
+
+### Prerequisites
+
+- A gateway host with Rocky Linux 8.10 or Debian 13, one address on each network,
+  `sudo`, and a running `firewalld`. Debian 13 does not install `firewalld` by
+  default, and can lack `sudo`.
+- The firewall zone of both interfaces does not open the Channel Access ports yet,
+  because the role opens them for the listed subnets only. No other zone has a
+  source, because `firewalld` applies such a zone before the zone of the interface.
+  The role stops and names what it finds. These commands take back those of step 5 of
+  [Run a gateway instance](#run-a-gateway-instance); clients then have no access until
+  the role has run:
+
+  ```bash
+  sudo firewall-cmd --permanent --remove-port=5064/tcp --remove-port=5064/udp
+  sudo firewall-cmd --permanent --remove-source-port=5064/udp
+  sudo firewall-cmd --reload
+  ```
+
+- Docker does not run on the host, because it turns the forwarding of packets on.
+- An EPICS-env tree on the host, whose PCAS supports the check of client
+  addresses, as in the [section above](#connect-two-networks-in-both-directions).
+- On the first run, a path from the host to GitHub and to the package servers of
+  the system. A later run that changes only settings needs neither.
+- On the machine that runs Ansible, this repository and `ansible-core`. The role is
+  tested with version 2.19.11. On Rocky Linux 8.10 the host needs the package
+  `python39` for it.
+
+### Procedure
+
+1. Write a playbook with the values of your networks, outside this repository. This
+   example uses addresses that are reserved for documentation:
+
+   ```yaml
+   - name: Set up the Channel Access gateway
+     hosts: gateway_host
+     become: true
+     roles:
+       - role: ca_gateway
+         vars:
+           GATEWAY_LEGACY_ADDR: 192.0.2.10
+           GATEWAY_NEW_ADDR: 203.0.113.10
+           GATEWAY_LEGACY_NETWORKS: [192.0.2.0/24, 198.51.100.0/26]
+           GATEWAY_NEW_NETWORKS: [203.0.113.0/24]
+           GATEWAY_LEGACY_SEARCH: [192.0.2.255, 198.51.100.20]
+           GATEWAY_NEW_SEARCH: [203.0.113.255]
+           GATEWAY_LEGACY_WRITERS: [192.0.2.20]
+           GATEWAY_NEW_WRITERS: [203.0.113.30]
+           GATEWAY_LEGACY_BEACONS: [198.51.100.20]
+           GATEWAY_ROUTES:
+             - {network: 198.51.100.0/26, via: 192.0.2.254}
+           GATEWAY_FIREWALL_ZONE: public
+           EPICS_ENV_PATH: /opt/epics
+           EPICS_ENV_VERSION: <version>
+           EPICS_ENV_BASE: <base>
+   ```
+
+   | Variable | Meaning |
+   | --- | --- |
+   | `GATEWAY_*_ADDR` | Address of the gateway host on the network |
+   | `GATEWAY_*_NETWORKS` | Subnets whose hosts can use the gateway, and whose IOCs can answer it |
+   | `GATEWAY_*_SEARCH` | Addresses that the gateway searches for the IOCs of the network |
+   | `GATEWAY_*_WRITERS` | Optional: addresses that can write to the other network. Each must be in a listed subnet |
+   | `GATEWAY_*_BEACONS` | Optional: clients behind a router that receive beacons |
+   | `GATEWAY_ROUTES` | Optional: further subnets and the routers that lead to them |
+   | `GATEWAY_FIREWALL_ZONE` | `firewalld` zone of both interfaces |
+   | `GATEWAY_NETWORKS_REMOVED` | Optional: subnets that you took off a list on purpose |
+   | `EPICS_ENV_PATH`, `EPICS_ENV_VERSION`, `EPICS_ENV_BASE` | Location of the EPICS-env tree on the host: `<path>/<version>/<os>/<base>` |
+
+2. Run the playbook, with the roles of this repository in the search path:
+
+   ```bash
+   ANSIBLE_ROLES_PATH=<repository_path>/ansible/roles ansible-playbook -i <inventory> <playbook>
+   ```
+
+   `<inventory>` names the host `gateway_host`. For Rocky Linux 8.10, set its
+   variable `ansible_python_interpreter` to `/usr/bin/python3.9`. The role stops
+   before any change when a value is missing or invalid, or when the host does not
+   meet the prerequisites.
+
+3. When an IOC has its own access rules, give its owner the file
+   `/etc/ca-gateway/ioc-legacy.acf` or `/etc/ca-gateway/ioc-new.acf`, for the
+   network of the IOC.
+
+To change a setting, change the playbook and run it again. The role writes the files
+of both instances anew, so it replaces a change that an operator made in them. It
+restarts an instance when its files or the program changed since the last run, and
+both instances when a subnet was taken off, to close the connections of its hosts.
+Clients then lose their values until they connect again. A subnet that is in no
+list any more keeps its firewall rules, and stops the run, until you name it in
+`GATEWAY_NETWORKS_REMOVED`.
+
+The IOCs answer a broadcast search from UDP port 5064 to any port of the gateway
+host, so the role admits this from the listed subnets. A host there that sends from
+port 5064 can therefore reach every UDP service of the gateway host.
+
+### Verification
+
+The role ends with a check of the installed files and of both instances. Then read a
+PV of the other network from a host of each network, as in step 5 of
+[Run a gateway instance](#run-a-gateway-instance).
+
 ## Permissions
 
 | Path or account | Owner and mode | Purpose |
@@ -349,6 +458,27 @@ tests/service.bash <os> <tree_path> <base>
 support the check of client addresses, the test of both directions only checks
 that the gateway refuses the option. The last line of a successful run ends with
 `failures: 0`.
+
+A tree for the test of both directions comes from this command. It copies the EPICS
+base of EPICS-env-distribution 1.5.0 to `<directory>`, and builds PCAS there with the
+patch of EPICS-env:
+
+```bash
+tests/patched-tree.bash <os> <directory> <distribution>
+```
+
+`<distribution>` is the directory of EPICS-env-distribution. Without it, this script
+and the next one use `~/EPICS-env-distribution`.
+
+The test of the Ansible role uses the same tree. It needs `ansible-playbook` and the
+collection `community.docker`:
+
+```bash
+tests/role.bash <os> <directory> <distribution>
+```
+
+It takes about 20 minutes, because it stops the gateways for 10 minutes to compare the
+reconnection of clients with and without beacons.
 
 ## License
 

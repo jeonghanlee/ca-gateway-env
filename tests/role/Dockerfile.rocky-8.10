@@ -1,0 +1,7 @@
+# Rocky Linux 8.10 gateway host for the role test: systemd, the interpreter that Ansible
+# needs, and an active firewalld. The role installs every other package.
+FROM rockylinux/rockylinux:8.10
+RUN dnf install -y systemd python39 firewalld iproute \
+    && systemctl enable firewalld \
+    && dnf clean all
+CMD ["/sbin/init"]

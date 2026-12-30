@@ -1,0 +1,66 @@
+---
+# Each instance serves one network and searches the other.
+ca_gateway_instances:
+  - name: legacy-to-new
+    from: legacy
+    to: new
+    server: "{{ GATEWAY_NEW_ADDR }}"
+    search: "{{ GATEWAY_LEGACY_SEARCH }}"
+    writers: "{{ GATEWAY_NEW_WRITERS }}"
+    beacons: "{{ GATEWAY_NEW_BEACONS }}"
+  - name: new-to-legacy
+    from: new
+    to: legacy
+    server: "{{ GATEWAY_LEGACY_ADDR }}"
+    search: "{{ GATEWAY_NEW_SEARCH }}"
+    writers: "{{ GATEWAY_LEGACY_WRITERS }}"
+    beacons: "{{ GATEWAY_LEGACY_BEACONS }}"
+
+ca_gateway_conf_dir: /etc/ca-gateway
+ca_gateway_group: gateway
+ca_gateway_state_dir: /var/lib/ca-gateway
+# State of the program and the files of one instance. The times show an edit that was taken
+# back; an instance can still run with it.
+ca_gateway_start_command: >-
+  sha256sum /opt/ca-gateway/bin/ca-gateway /opt/ca-gateway/bin/start-gateway /etc/systemd/system/ca-gateway@.service
+  {{ ca_gateway_conf_dir }}/{{ item.name }}.conf {{ ca_gateway_conf_dir }}/{{ item.name }}.pvlist {{ ca_gateway_conf_dir }}/{{ item.name }}.access
+  && stat -c '%n %.Y'
+  {{ ca_gateway_conf_dir }}/{{ item.name }}.conf {{ ca_gateway_conf_dir }}/{{ item.name }}.pvlist {{ ca_gateway_conf_dir }}/{{ item.name }}.access
+ca_gateway_routes_unit: /etc/systemd/system/ca-gateway-routes.service
+ca_gateway_sysctl_file: /etc/sysctl.d/90-ca-gateway.conf
+# A line that sets the forwarding, up to its value.
+ca_gateway_forward_key: '^[[:space:]]*-?net[./]ipv4[./](ip_forward|conf[./](all|[*])[./]forwarding)[[:space:]]*=[[:space:]]*'
+# Program and files that make install writes.
+ca_gateway_installed: [/opt/ca-gateway, /etc/systemd/system/ca-gateway@.service, /etc/sudoers.d/10-ca-gateway, /etc/logrotate.d/ca-gateway]
+
+ca_gateway_os_version: >-
+  {{ ansible_facts.distribution_version if ansible_facts.distribution == 'Rocky' else ansible_facts.distribution_major_version }}
+ca_gateway_os: "{{ ansible_facts.distribution | lower }}-{{ ca_gateway_os_version }}"
+ca_gateway_tree: "{{ EPICS_ENV_PATH }}/{{ EPICS_ENV_VERSION }}/{{ ca_gateway_os }}/{{ EPICS_ENV_BASE }}"
+ca_gateway_packages:
+  rocky-8.10: [git, make, gcc-c++, perl, python3, diffutils, findutils, sudo, logrotate, iproute, procps-ng]
+  debian-13: [git, make, g++, perl, python3, findutils, sudo, logrotate, iproute2, procps]
+ca_gateway_package_query:
+  Rocky: [rpm, -q, --whatprovides]
+  Debian: [dpkg, -s]
+ca_gateway_package_install:
+  Rocky: dnf install -y
+  Debian: apt-get update && apt-get install -y
+
+ca_gateway_octet: '(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+ca_gateway_address: '^({{ ca_gateway_octet }}[.]){3}{{ ca_gateway_octet }}$'
+ca_gateway_network: '^({{ ca_gateway_octet }}[.]){3}{{ ca_gateway_octet }}/(3[0-2]|[12]?[0-9])$'
+
+# Searches and beacons also go to the broadcast address, so the rules name no destination.
+# The last form admits the answers of the IOCs to a broadcast search.
+ca_gateway_rule_ends:
+  - port port="5064" protocol="tcp" accept
+  - port port="5064" protocol="udp" accept
+  - port port="5065" protocol="udp" accept
+  - source-port port="5064" protocol="udp" accept
+ca_gateway_networks: "{{ (GATEWAY_LEGACY_NETWORKS + GATEWAY_NEW_NETWORKS) | unique }}"
+ca_gateway_rules: >-
+  {{ ca_gateway_networks | product(ca_gateway_rule_ends)
+  | map('join', '" ') | map('regex_replace', '^', 'rule family="ipv4" source address="') | list }}
+# The exact form of a rule that this role writes.
+ca_gateway_own_rule: '^rule family="ipv4" source address="([^"]+)" (port port="506[45]" protocol="(tcp|udp)"|source-port port="5064" protocol="udp") accept$'

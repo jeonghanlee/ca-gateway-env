@@ -1,0 +1,10 @@
+# Written by the Ansible role ca_gateway, for the IOCs of the {{ item.network }} network that
+# have their own access rules. A write through the gateway comes from the gateway host.
+# The IOC must set asCheckClientIP to 1 before iocInit. Add every other host that writes
+# to the IOC directly.
+HAG(gateway) { {{ item.address }} }
+
+ASG(DEFAULT) {
+    RULE(1,READ)
+    RULE(1,WRITE) { HAG(gateway) }
+}

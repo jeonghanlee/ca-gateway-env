@@ -1,0 +1,47 @@
+---
+# The record holds the state of the program and the files with which an instance started. A
+# run that stops between a change and the restart leaves no matching record, so the next run
+# restarts the instance.
+- name: Create the directory of the records
+  ansible.builtin.file:
+    path: "{{ ca_gateway_state_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Read the program and the files of each instance
+  ansible.builtin.shell:
+    cmd: "{{ ca_gateway_start_command }}"
+  loop: "{{ ca_gateway_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: ca_gateway_wanted
+  changed_when: false
+
+- name: Read the record of the last start
+  ansible.builtin.command:
+    argv: [cat, "{{ ca_gateway_state_dir }}/{{ item.name }}.start"]
+  loop: "{{ ca_gateway_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: ca_gateway_started
+  changed_when: false
+  failed_when: false
+
+- name: Start each instance, and restart it after a change
+  ansible.builtin.systemd_service:
+    name: "ca-gateway@{{ item.0.item.name }}.service"
+    state: "{{ 'started' if item.0.stdout == item.1.stdout else 'restarted' }}"
+    enabled: true
+    daemon_reload: true
+  loop: "{{ ca_gateway_wanted.results | zip(ca_gateway_started.results) | list }}"
+  loop_control:
+    label: "{{ item.0.item.name }}"
+
+- name: Record the state of this start
+  ansible.builtin.copy:
+    dest: "{{ ca_gateway_state_dir }}/{{ item.item.name }}.start"
+    content: "{{ item.stdout }}\n"
+    mode: "0644"
+  loop: "{{ ca_gateway_wanted.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"

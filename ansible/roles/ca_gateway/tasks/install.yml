@@ -1,0 +1,147 @@
+---
+# services.yml records the state with which each instance started, and starts an instance
+# again when its record is missing or differs. An operator can change a file and restart the
+# instance; this run writes the file anew, and must then restart the instance as well.
+- name: Read the program and the files of each instance
+  ansible.builtin.shell:
+    cmd: "{{ ca_gateway_start_command }}"
+  loop: "{{ ca_gateway_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: ca_gateway_found
+  changed_when: false
+  failed_when: false
+
+- name: Read the record of the last start
+  ansible.builtin.command:
+    argv: [cat, "{{ ca_gateway_state_dir }}/{{ item.name }}.start"]
+  loop: "{{ ca_gateway_instances }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: ca_gateway_recorded
+  changed_when: false
+  failed_when: false
+
+- name: Remove the record of an instance whose files were changed since
+  ansible.builtin.file:
+    path: "{{ ca_gateway_state_dir }}/{{ item.0.item.name }}.start"
+    state: absent
+  loop: "{{ ca_gateway_found.results | zip(ca_gateway_recorded.results) | list }}"
+  loop_control:
+    label: "{{ item.0.item.name }}"
+  when: item.0.stdout != item.1.stdout
+
+# A gateway host can be without a path to the package servers, so a later run reads the
+# installed packages first and calls the package manager only for a missing one. The dnf
+# module needs python3-dnf in the Ansible interpreter, which Rocky 8 does not provide for
+# python3.9, so the command line tools are used on both systems.
+- name: Look for the packages
+  ansible.builtin.command:
+    argv: "{{ ca_gateway_package_query[ansible_facts.distribution] + [item] }}"
+  loop: "{{ ca_gateway_packages[ca_gateway_os] }}"
+  register: ca_gateway_package_state
+  changed_when: false
+  failed_when: false
+
+- name: Install the missing packages
+  ansible.builtin.shell:
+    cmd: "{{ ca_gateway_package_install[ansible_facts.distribution] }} {{ ca_gateway_missing | join(' ') }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  changed_when: true
+  when: ca_gateway_missing | length > 0
+  vars:
+    # dpkg also reports a removed package whose configuration files are left.
+    ca_gateway_missing: >-
+      {{ (ca_gateway_package_state.results | rejectattr('rc', 'equalto', 0)
+      | list + ca_gateway_package_state.results | selectattr('stdout', 'search', '(?m)^Status: (?!install ok installed)') | list)
+      | map(attribute='item') | unique | list }}
+
+- name: Create the directories of the make rules
+  ansible.builtin.file:
+    path: "{{ ca_gateway_checkout_dir }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [bin, configure]
+
+# The files come from the checkout that holds this role, so both have one version. The
+# .local files belong to the machine that runs Ansible and are left out.
+- name: Copy the make rules
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ ca_gateway_checkout_dir }}/{{ item | relpath(ca_gateway_source) }}"
+    mode: preserve
+  loop: >-
+    {{ [ca_gateway_source ~ '/Makefile', ca_gateway_source ~ '/bin/setup-service.bash']
+    + (query('ansible.builtin.fileglob', ca_gateway_source ~ '/configure/*') | reject('search', '[.]local$') | sort) }}
+  loop_control:
+    label: "{{ item | relpath(ca_gateway_source) }}"
+  vars:
+    ca_gateway_source: "{{ role_path | realpath | dirname | dirname | dirname }}"
+
+- name: Copy the templates of the service
+  ansible.builtin.copy:
+    src: "{{ role_path | realpath | dirname | dirname | dirname }}/site-template"
+    dest: "{{ ca_gateway_checkout_dir }}/"
+    mode: preserve
+
+- name: Write the location of the tree
+  ansible.builtin.copy:
+    dest: "{{ ca_gateway_checkout_dir }}/configure/CONFIG_SITE.local"
+    content: |
+      EPICS_ENV_PATH={{ EPICS_ENV_PATH }}
+      EPICS_ENV_VERSION={{ EPICS_ENV_VERSION }}
+      EPICS_ENV_BASE={{ EPICS_ENV_BASE }}
+    mode: "0644"
+
+- name: Look for the gateway source
+  ansible.builtin.stat:
+    path: "{{ ca_gateway_checkout_dir }}/ca-gateway-src"
+  register: ca_gateway_src
+
+- name: Compare the gateway source with the pinned commit
+  ansible.builtin.command:
+    cmd: make src.check
+    chdir: "{{ ca_gateway_checkout_dir }}"
+  register: ca_gateway_src_check
+  changed_when: false
+  failed_when: false
+  when: ca_gateway_src.stat.exists
+
+- name: Remove a gateway source at another commit
+  ansible.builtin.command:
+    cmd: make distclean
+    chdir: "{{ ca_gateway_checkout_dir }}"
+  changed_when: true
+  when: ca_gateway_src.stat.exists and ca_gateway_src_check.rc != 0
+
+- name: Fetch the gateway source
+  ansible.builtin.command:
+    cmd: make init
+    chdir: "{{ ca_gateway_checkout_dir }}"
+  changed_when: not ca_gateway_src.stat.exists or ca_gateway_src_check.rc != 0
+
+- name: Read the installed files
+  ansible.builtin.command:
+    argv: "{{ ['find'] + ca_gateway_installed + ['-type', 'f', '-exec', 'sha256sum', '{}', '+'] }}"
+  register: ca_gateway_before
+  changed_when: false
+  failed_when: false
+
+- name: Build the gateway
+  ansible.builtin.command:
+    cmd: make build
+    chdir: "{{ ca_gateway_checkout_dir }}"
+  changed_when: false
+
+- name: Install the program and the service
+  ansible.builtin.command:
+    cmd: make install
+    chdir: "{{ ca_gateway_checkout_dir }}"
+  changed_when: false
+
+- name: Compare the installed files
+  ansible.builtin.command:
+    argv: "{{ ['find'] + ca_gateway_installed + ['-type', 'f', '-exec', 'sha256sum', '{}', '+'] }}"
+  register: ca_gateway_after
+  changed_when: ca_gateway_after.stdout_lines | sort != ca_gateway_before.stdout_lines | sort

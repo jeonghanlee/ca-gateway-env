@@ -1,0 +1,36 @@
+---
+# "legacy" and "new" name the two networks that the gateway host connects.
+
+# Required. The role stops before any change while one of these is empty or invalid.
+# Address of the gateway host on each network.
+GATEWAY_LEGACY_ADDR: ""
+GATEWAY_NEW_ADDR: ""
+# Subnets of each network whose hosts can use the gateway and whose IOCs can answer it.
+GATEWAY_LEGACY_NETWORKS: []
+GATEWAY_NEW_NETWORKS: []
+# Addresses that the gateway searches for the IOCs of each network: a broadcast address,
+# or IOC addresses on further subnets.
+GATEWAY_LEGACY_SEARCH: []
+GATEWAY_NEW_SEARCH: []
+# firewalld zone of both interfaces.
+GATEWAY_FIREWALL_ZONE: ""
+# EPICS-env tree <path>/<version>/<os>/<base> on the gateway host.
+EPICS_ENV_PATH: ""
+EPICS_ENV_VERSION: ""
+EPICS_ENV_BASE: ""
+
+# Optional.
+# Addresses on each network that can write to the other network.
+GATEWAY_LEGACY_WRITERS: []
+GATEWAY_NEW_WRITERS: []
+# Clients behind a router on each network that receive the beacons of the gateway.
+GATEWAY_LEGACY_BEACONS: []
+GATEWAY_NEW_BEACONS: []
+# Further subnets and their routers, as entries {network: 198.51.100.0/26, via: 192.0.2.254}.
+GATEWAY_ROUTES: []
+# Subnets taken off the lists on purpose. The role removes the rules of a subnet that is
+# not in a list only when it is named here, and otherwise stops before any change.
+GATEWAY_NETWORKS_REMOVED: []
+
+# Copy of the make rules on the gateway host.
+ca_gateway_checkout_dir: /opt/src/ca-gateway-env

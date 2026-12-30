@@ -1,0 +1,115 @@
+---
+- name: Turn the forwarding of packets off at boot
+  ansible.builtin.copy:
+    dest: "{{ ca_gateway_sysctl_file }}"
+    content: |
+      # A host that forwards packets lets hosts reach the IOCs without the gateway.
+      net.ipv4.ip_forward = 0
+    mode: "0644"
+  register: ca_gateway_sysctl
+
+- name: Read the forwarding state
+  ansible.builtin.slurp:
+    src: /proc/sys/net/ipv4/ip_forward
+  register: ca_gateway_forward
+
+- name: Apply the kernel settings
+  ansible.builtin.command:
+    argv: [sysctl, --system]
+  changed_when: true
+  when: ca_gateway_sysctl.changed or ca_gateway_forward.content | b64decode | trim != '0'
+
+- name: Read the forwarding state again
+  ansible.builtin.slurp:
+    src: /proc/sys/net/ipv4/ip_forward
+  register: ca_gateway_forward
+
+# The files in the order of the boot, so that a later file that turns the forwarding on is
+# found now and not after a restart. The boot sorts the names of all directories and reads
+# each name once, from the first directory that has it. The kernel keeps both names of the
+# setting as one. systemd-analyze of Rocky 8 cannot list these files.
+- name: Read the last forwarding setting of the boot
+  ansible.builtin.shell:
+    cmd: |
+      set -o pipefail
+      shopt -s nullglob
+      files=({/etc,/run,/usr/local/lib,/usr/lib}/sysctl.d/*.conf)
+      printf '%s\n' "${files[@]##*/}" | LC_ALL=C sort -u | while read -r name; do
+          for dir in /etc /run /usr/local/lib /usr/lib; do
+              [[ -e "${dir}/sysctl.d/${name}" ]] || continue
+              cat "${dir}/sysctl.d/${name}"
+              printf '\n'
+              break
+          done
+      done | sed -nE 's#{{ ca_gateway_forward_key }}([^[:space:]]*).*#\3#p' | tail -n 1
+    executable: /bin/bash
+  register: ca_gateway_forward_boot
+  changed_when: false
+
+- name: Look for files that turn the forwarding on
+  ansible.builtin.command:
+    argv: [grep, -rlsE, "{{ ca_gateway_forward_key }}[^0[:space:]]", /etc/sysctl.conf, /etc/sysctl.d, /run/sysctl.d, /usr/local/lib/sysctl.d, /usr/lib/sysctl.d]
+  register: ca_gateway_forward_files
+  changed_when: false
+  failed_when: false
+
+- name: Require that the host forwards no packets
+  ansible.builtin.assert:
+    that:
+      - ca_gateway_forward.content | b64decode | trim == '0'
+      - ca_gateway_forward_boot.stdout == '0'
+    quiet: true
+    fail_msg: "net.ipv4.ip_forward is 1, or a restart of the host sets it to 1, although {{ ca_gateway_sysctl_file }} turns it off. Files that turn it on: {{ ca_gateway_forward_files.stdout_lines | join(', ') or 'none' }}."
+
+- name: Look for the route service
+  ansible.builtin.stat:
+    path: "{{ ca_gateway_routes_unit }}"
+  register: ca_gateway_routes_old
+
+- name: Read the route service
+  ansible.builtin.slurp:
+    src: "{{ ca_gateway_routes_unit }}"
+  register: ca_gateway_routes_text
+  when: ca_gateway_routes_old.stat.exists
+
+# The service only sets routes. The role removes a route itself, because systemd 239 can
+# skip the stop commands of a service that has no process left.
+- name: Remove the routes that are not listed
+  ansible.builtin.command:
+    argv: "{{ ['ip', 'route', 'del'] + item.split() }}"
+  loop: "{{ ca_gateway_routes_set | difference(ca_gateway_routes_wanted) }}"
+  register: ca_gateway_route_removal
+  changed_when: true
+  failed_when: ca_gateway_route_removal.rc != 0 and 'No such process' not in ca_gateway_route_removal.stderr
+  vars:
+    ca_gateway_routes_set: "{{ ca_gateway_routes_text.content | default('') | b64decode | regex_findall('ip route replace ([^ ]+ via [^ \\n]+)') }}"
+    ca_gateway_routes_wanted: "{{ GATEWAY_ROUTES | map(attribute='network') | zip(GATEWAY_ROUTES | map(attribute='via')) | map('join', ' via ') | list }}"
+
+- name: Write the route service
+  ansible.builtin.template:
+    src: ca-gateway-routes.service.j2
+    dest: "{{ ca_gateway_routes_unit }}"
+    mode: "0644"
+  register: ca_gateway_routes_new
+  when: GATEWAY_ROUTES | length > 0
+
+- name: Set the routes
+  ansible.builtin.systemd_service:
+    name: ca-gateway-routes.service
+    state: "{{ 'restarted' if ca_gateway_routes_new is changed else 'started' }}"
+    enabled: true
+    daemon_reload: true
+  when: GATEWAY_ROUTES | length > 0
+
+- name: Turn the route service off without routes
+  ansible.builtin.systemd_service:
+    name: ca-gateway-routes.service
+    state: stopped
+    enabled: false
+  when: GATEWAY_ROUTES | length == 0 and ca_gateway_routes_old.stat.exists
+
+- name: Remove the route service without routes
+  ansible.builtin.file:
+    path: "{{ ca_gateway_routes_unit }}"
+    state: absent
+  when: GATEWAY_ROUTES | length == 0

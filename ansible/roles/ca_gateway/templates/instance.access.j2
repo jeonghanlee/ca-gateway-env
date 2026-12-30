@@ -1,0 +1,13 @@
+# Written by the Ansible role ca_gateway. The next run replaces a change made here.
+{% if item.0.writers %}
+HAG(writers) { {{ item.0.writers | join(', ') }} }
+{% endif %}
+ASG(DEFAULT) {
+    RULE(1,READ)
+{% if item.0.writers %}
+    RULE(1,WRITE,TRAPWRITE) { HAG(writers) }
+{% endif %}
+}
+ASG(READONLY) {
+    RULE(1,READ)
+}

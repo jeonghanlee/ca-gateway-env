@@ -1,0 +1,101 @@
+---
+- name: Refuse check mode
+  ansible.builtin.assert:
+    that: not ansible_check_mode
+    quiet: true
+    fail_msg: "This role builds and installs through make and has no check mode."
+
+- name: Require one address of the host on each network
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.vars', item) | string is match(ca_gateway_address)
+    quiet: true
+    fail_msg: "{{ item }} must be one IPv4 address such as 192.0.2.10."
+  loop: [GATEWAY_LEGACY_ADDR, GATEWAY_NEW_ADDR]
+
+- name: Require two different addresses
+  ansible.builtin.assert:
+    that: GATEWAY_LEGACY_ADDR != GATEWAY_NEW_ADDR
+    quiet: true
+    fail_msg: "GATEWAY_LEGACY_ADDR and GATEWAY_NEW_ADDR must differ; each instance serves one network."
+
+- name: Require nonempty lists of networks
+  ansible.builtin.assert:
+    that:
+      - ca_gateway_value is sequence and ca_gateway_value is not string
+      - ca_gateway_value | length > 0
+    quiet: true
+    fail_msg: "{{ item }} must be a nonempty list."
+  loop: [GATEWAY_LEGACY_NETWORKS, GATEWAY_NEW_NETWORKS, GATEWAY_LEGACY_SEARCH, GATEWAY_NEW_SEARCH]
+  vars:
+    ca_gateway_value: "{{ lookup('ansible.builtin.vars', item) }}"
+
+- name: Require networks with a prefix length
+  ansible.builtin.assert:
+    that:
+      - ca_gateway_value is sequence and ca_gateway_value is not string
+      - ca_gateway_value | map('string') | reject('match', ca_gateway_network) | list | length == 0
+    quiet: true
+    fail_msg: "{{ item }} must be a list of IPv4 networks such as 192.0.2.0/24."
+  loop: [GATEWAY_LEGACY_NETWORKS, GATEWAY_NEW_NETWORKS, GATEWAY_NETWORKS_REMOVED]
+  vars:
+    ca_gateway_value: "{{ lookup('ansible.builtin.vars', item) }}"
+
+- name: Require lists of addresses
+  ansible.builtin.assert:
+    that:
+      - ca_gateway_value is sequence and ca_gateway_value is not string
+      - ca_gateway_value | map('string') | reject('match', ca_gateway_address) | list | length == 0
+    quiet: true
+    fail_msg: "{{ item }} must be a list of IPv4 addresses such as 192.0.2.20."
+  loop:
+    - GATEWAY_LEGACY_SEARCH
+    - GATEWAY_NEW_SEARCH
+    - GATEWAY_LEGACY_WRITERS
+    - GATEWAY_NEW_WRITERS
+    - GATEWAY_LEGACY_BEACONS
+    - GATEWAY_NEW_BEACONS
+  vars:
+    ca_gateway_value: "{{ lookup('ansible.builtin.vars', item) }}"
+
+- name: Require a network and a router address in each route
+  ansible.builtin.assert:
+    that:
+      - GATEWAY_ROUTES is sequence and GATEWAY_ROUTES is not string
+      - GATEWAY_ROUTES | map(attribute='network', default='') | map('string') | reject('match', ca_gateway_network) | list | length == 0
+      - GATEWAY_ROUTES | map(attribute='via', default='') | map('string') | reject('match', ca_gateway_address) | list | length == 0
+    quiet: true
+    fail_msg: "GATEWAY_ROUTES must be a list of entries such as {network: 198.51.100.0/26, via: 192.0.2.254}."
+
+# The kernel refuses a route whose address has bits set after the prefix length.
+- name: Require the address of a network in each route
+  ansible.builtin.assert:
+    that: ca_gateway_host_bits | default('', true) | trim | length == 0
+    quiet: true
+    fail_msg: "GATEWAY_ROUTES names an address inside a network: {{ ca_gateway_host_bits | trim }}. Name the network itself, such as 198.51.100.0/26."
+  vars:
+    ca_gateway_host_bits: >-
+      {% for network in GATEWAY_ROUTES | map(attribute='network') | map('string') %}
+      {% set part = network | regex_findall('[0-9]+') | map('int') | list %}
+      {% if (((part[0] * 256 + part[1]) * 256 + part[2]) * 256 + part[3]) % (2 ** (32 - part[4])) != 0 %}{{ network }} {% endif %}
+      {% endfor %}
+
+- name: Require that no removed network is listed
+  ansible.builtin.assert:
+    that: GATEWAY_NETWORKS_REMOVED | intersect(ca_gateway_networks) | length == 0
+    quiet: true
+    fail_msg: "GATEWAY_NETWORKS_REMOVED names a network that is still listed: {{ GATEWAY_NETWORKS_REMOVED | intersect(ca_gateway_networks) | join(', ') }}."
+
+- name: Require a firewall zone
+  ansible.builtin.assert:
+    that: GATEWAY_FIREWALL_ZONE | string is match('^[A-Za-z0-9_-]+$')
+    quiet: true
+    fail_msg: "GATEWAY_FIREWALL_ZONE must name a firewalld zone."
+
+- name: Require the location of the EPICS-env tree
+  ansible.builtin.assert:
+    that:
+      - EPICS_ENV_PATH | string is match('^/[A-Za-z0-9._/-]+$')
+      - EPICS_ENV_VERSION | string is match('^[A-Za-z0-9._-]+$')
+      - EPICS_ENV_BASE | string is match('^[A-Za-z0-9._-]+$')
+    quiet: true
+    fail_msg: "EPICS_ENV_PATH must be an absolute path, and EPICS_ENV_VERSION and EPICS_ENV_BASE must name a tree below it."

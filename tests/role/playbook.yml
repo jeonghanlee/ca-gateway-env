@@ -1,0 +1,6 @@
+---
+- name: Install and configure the gateway host
+  hosts: all
+  gather_facts: true
+  roles:
+    - role: ca_gateway
