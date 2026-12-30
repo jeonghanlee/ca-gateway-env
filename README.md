@@ -409,6 +409,11 @@ PV of the other network from a host of each network, as in step 5 of
   address of the host. `systemd` starts it again every 5 seconds, and gives up
   after 10 starts within 120 seconds. It refuses another start until that time
   has passed.
+- **Another PCAS.** The installed program uses the PCAS directory of its build, also
+  after the link `modules/pcas` of the tree moved to another version. Run
+  `make build` and `make install` again, and restart each instance. Keep the earlier
+  PCAS directory until then, because the gateway does not start without it. The
+  [Ansible role](#set-up-a-gateway-host-with-ansible) does these steps in its next run.
 - **Beacons.** A client that lost its gateway searches again at once when it
   receives a beacon of the restarted gateway. An instance sends its beacons to
   the subnet of `SERVER_ADDR`. For a client behind a router, set

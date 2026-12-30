@@ -128,6 +128,20 @@ check "install" 'exit=0$' "${out##*$'\n'}"
 [[ "${fails}" -eq 0 ]] || exit 1
 gw "useradd -m -G gateway gwoper && useradd -m outsider" || exit 2
 
+# A tree with two copies of PCAS, and a copy of the built source that uses it. Prints
+# whether a build changes the program: without a change of the tree, and after the link
+# to PCAS moved to the other copy.
+function pcas_move {
+    gw "tree=/root/tree/${TREE#/opt/epics/}; mkdir -p \$tree/modules; ln -s ${TREE}/base \$tree/base
+        for copy in one two; do cp -rL ${TREE}/modules/pcas \$tree/modules/pcas-\$copy; done; ln -s pcas-one \$tree/modules/pcas
+        cp -a /root/env /root/env-move; program=\$(echo /root/env-move/ca-gateway-src/bin/*)/gateway
+        build() { make -C /root/env-move build EPICS_ENV_PATH=/root/tree EPICS_ENV_BASE=${EPICS_ENV_BASE} > /root/move.log 2>&1 || printf 'failed '; }
+        state() { stat -c '%i %y' \$program; }
+        build; before=\$(state); build; [[ \$(state) == \"\$before\" ]] && printf 'same ' || printf 'changed '
+        ln -sfn pcas-two \$tree/modules/pcas; build; [[ \$(state) == \"\$before\" ]] && printf same || printf changed"
+}
+check "a build follows the link to another PCAS" '^same changed$' "$(pcas_move)"
+
 printf "%s\n" "== Operator permissions"
 gw "install -d /tmp/new; cp /src/tests/link.* /tmp/new/; chmod -R a+rX /tmp/new" >/dev/null
 check "operator creates an instance" 'exit=0$' "$(as gwoper "cp /tmp/new/link.* /etc/ca-gateway/")"
