@@ -1,0 +1,135 @@
+{
+  "mutations": [
+    {
+      "id": "write-lost",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "client caput -w 5 GWT:WRITE 55 >/dev/null\ncheck \"write to a writable PV reaches the IOC\"",
+      "new": "client caget -t -w 5 GWT:WRITE >/dev/null\ncheck \"write to a writable PV reaches the IOC\"",
+      "intended": [
+        "write to a writable PV reaches the IOC"
+      ],
+      "also": [
+        "put log names the write",
+        "put log of the earlier run is kept"
+      ],
+      "limit": true
+    },
+    {
+      "id": "reload-lost",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "check \"operator reloads\" 'exit=0$' \"$(as gwoper \"sudo -n systemctl reload ${UNIT}\")\"",
+      "new": "check \"operator reloads\" 'exit=0$' \"$(as gwoper \"true\")\"",
+      "intended": [
+        "new PV is served after the reload"
+      ],
+      "also": [],
+      "limit": true
+    },
+    {
+      "id": "kill-lost",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "gw \"systemctl kill -s KILL ${UNIT}\" >/dev/null",
+      "new": "gw \"true\" >/dev/null",
+      "intended": [
+        "a killed gateway starts again"
+      ],
+      "also": [
+        "put log of the earlier run is kept"
+      ],
+      "limit": true
+    },
+    {
+      "id": "listener-absent",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "exec 3< <(docker exec \"$2\" perl /src/tests/beacons.pl \"$3\" 20)",
+      "new": "exec 3< <(docker exec \"$2\" sleep 40)",
+      "intended": [
+        "beacons reach the client and not the IOC",
+        "beacons also reach an address in the list"
+      ],
+      "also": [],
+      "limit": true
+    },
+    {
+      "id": "end-absent",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "/opt/ca-gateway/share/new-to-legacy.* . && systemctl start ${TWO_WAY}\"",
+      "new": "/opt/ca-gateway/share/new-to-legacy.* . && sed -i 's/-check_client_ip //' legacy-to-new.conf new-to-legacy.conf && systemctl start ${TWO_WAY}\"",
+      "intended": [
+        "without PCAS support the gateway refuses -check_client_ip"
+      ],
+      "also": [],
+      "limit": true
+    },
+    {
+      "id": "two-way-write-lost",
+      "file": "tests/service.bash",
+      "tree": "patched",
+      "old": "ca \"${NEW_IOC}\" \"${GW_CLIENT_IP}\" 5064 caput -w 5 GWT:WRITE 81 >/dev/null",
+      "new": "ca \"${NEW_IOC}\" \"${GW_CLIENT_IP}\" 5064 caget -t -w 5 GWT:WRITE >/dev/null",
+      "intended": [
+        "allowed address writes from new to legacy"
+      ],
+      "also": [
+        "refused writes change no value",
+        "put log names the address of the writer"
+      ],
+      "limit": true
+    },
+    {
+      "id": "reload-without-effect",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "as gwoper \"printf 'GWT:LATE ALLOW READONLY 1\\n' >> /etc/ca-gateway/link.pvlist\" >/dev/null",
+      "new": "as gwoper \"true\" >/dev/null",
+      "intended": [
+        "new PV is served after the reload"
+      ],
+      "also": [],
+      "limit": false
+    },
+    {
+      "id": "write-admitted",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "printf 'ASG(WRITABLE) { RULE(1,WRITE\\n' > badrule.access; ",
+      "new": "",
+      "intended": [
+        "invalid access file admits no write"
+      ],
+      "also": [],
+      "limit": false
+    },
+    {
+      "id": "faults-exchanged",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "gw \"cd /etc/ca-gateway && rm nolist.pvlist && chown root:root noread.pvlist && chmod 600 noread.pvlist && sed -i '/SERVER_ADDR/d' noaddr.conf\" >/dev/null",
+      "new": "gw \"cd /etc/ca-gateway && chown root:root nolist.pvlist && chmod 600 nolist.pvlist && sed -i '/SERVER_ADDR/d' noread.conf && rm noaddr.pvlist\" >/dev/null",
+      "intended": [
+        "nolist: start is refused for its own cause",
+        "noread: start is refused for its own cause",
+        "noaddr: start is refused for its own cause"
+      ],
+      "also": [],
+      "limit": false
+    },
+    {
+      "id": "other-file-missing",
+      "file": "tests/service.bash",
+      "tree": "distribution",
+      "old": "gw \"cd /etc/ca-gateway && rm nolist.pvlist && chown root:root noread.pvlist && chmod 600 noread.pvlist && sed -i '/SERVER_ADDR/d' noaddr.conf\" >/dev/null",
+      "new": "gw \"cd /etc/ca-gateway && rm nolist.access && chown root:root noread.pvlist && chmod 600 noread.pvlist && sed -i '/SERVER_ADDR/d' noaddr.conf\" >/dev/null",
+      "intended": [
+        "nolist: start is refused for its own cause"
+      ],
+      "also": [],
+      "limit": false
+    }
+  ]
+}

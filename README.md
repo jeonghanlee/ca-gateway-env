@@ -487,6 +487,20 @@ For this test, `<os>` is `debian-13` or `rocky-8.10`. It takes about 20 minutes,
 it stops the gateways for 10 minutes to compare the reconnection of clients with and
 without beacons.
 
+Mutations prove that the checks of `tests/service.bash` can fail. Each row of
+`tests/service-mutations.json` changes one place of the test and names the checks that
+must then fail. Run them when a check of the test changes, not when the gateway changes,
+and run the unchanged test first:
+
+```bash
+tests/mutate.pl --os debian-13 --patched-tree <directory> all
+```
+
+`<directory>` is the tree of `tests/patched-tree.bash`. The program needs a clone of this
+repository and Perl with the module `JSON::PP`. It runs the test once for each row, and
+prints `predicted` for a row whose checks failed as the table says; every row must print
+it. `tests/mutate.pl --help` describes the other results, the options, and the table.
+
 ## License
 
 GNU General Public License version 2 or later; see [LICENSE](LICENSE). The

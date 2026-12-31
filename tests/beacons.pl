@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
-# Prints the sequence number of each Channel Access beacon that arrives from one
-# address during the given time.
+# Prints "ready" once it listens, and then the sequence number of each Channel Access
+# beacon that arrives from one address during the given time.
 #
 # Usage: beacons.pl <address of the sender> <seconds>
 use strict;
@@ -12,6 +12,7 @@ my $socket = IO::Socket::INET->new(
     LocalPort => 5065, Proto => 'udp', ReuseAddr => 1, ReusePort => 1 )
     or die "cannot listen on UDP 5065: $@\n";
 $| = 1;
+print "ready\n";
 $SIG{ALRM} = sub { exit 0 };
 alarm $seconds;
 while ( $socket->recv( my $message, 1024 ) ) {

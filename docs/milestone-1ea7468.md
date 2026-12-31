@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: Review the plan of M4 in `docs/milestone-1ea7468.md` with the owner, then the plan of M5.
+Next session entry point: Land M4: record the push and the CI runs under Closure Evidence of M4 in `docs/milestone-1ea7468.md` and complete it. Then review the plan of M5 with the owner.
 
 ## Milestone
 
@@ -18,7 +18,7 @@ Next session entry point: Review the plan of M4 in `docs/milestone-1ea7468.md` w
 | Host setup | M1 | Install and configure a gateway host with an Ansible role | Milestone | Complete | No | M2, D1, D2 | One run of the role on a fresh Rocky Linux 8.10 or Debian 13 host installs both directions through the make targets and sets the firewall, routes, beacons, and forwarding; the access checks pass, a second run changes no setting, and a missing required value stops the run before any change; [detail](#m1---install-and-configure-a-gateway-host-with-an-ansible-role) |
 | Host setup | M2 | Send beacons to the clients and describe the access rules for IOCs | Milestone | Complete | No | D1 | Every instance sends beacons to the clients on its subnet without a setting, and to the addresses that its `.conf` file names; the README tells which address an IOC with its own access rules must admit, and a test shows both; [detail](#m2---send-beacons-to-the-clients-and-describe-the-access-rules-for-iocs) |
 | Tests | M3 | Name the cause in the checks of refused starts | Milestone | Complete | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
-| Tests | M4 | Replace the fixed waits of the service test | Milestone | Not started | Yes | | `tests/service.bash` waits for an observable sign in place of each fixed wait that has one; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
+| Tests | M4 | Replace the fixed waits of the service test | Milestone | In progress | No | | `tests/service.bash` waits for a sign of the target in place of each fixed wait, and a tracked table of mutations proves one check for each kind of wait; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
 | Host setup | M5 | Run the CA repeater as a service of its own | Milestone | Not started | Yes | D1, D3 | One `caRepeater` service serves both instances: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and the role changes a host with the earlier service to this form; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
 | Tests | M7 | Move the Rocky Linux 10 test to 10.3 | Milestone | Blocked | No | G1 | The service test and its CI job run in a Rocky Linux 10.3 container with a tree for 10.3, and pass with the checks of both directions; [detail](#m7---move-the-rocky-linux-10-test-to-103) |
 | Tests | G1 | A release of EPICS-env-distribution with a tree for Rocky Linux 10.3 | External gate | Open | No | | The owner publishes the release; [detail](#g1---a-release-of-epics-env-distribution-with-a-tree-for-rocky-linux-103) |
@@ -264,49 +264,114 @@ Superseded Plan Artifacts: none
 Origin: 1ea7468 / M4
 Identity History: none
 GitHub Issue: none
-Status: Not started
+Status: In progress
 
 ##### Summary
 
-`tests/service.bash` waits a fixed number of seconds at 12 places. On a slow host a step can need longer, and its check then fails without a defect.
+`tests/service.bash` waits a fixed number of seconds at 12 places, and reads a value at the IOC directly after a write at 3 more places. On a slow host a step can need longer, and its check then fails without a defect.
+
+No such failure was measured. The work therefore shows that each wait ends on a sign of the target. It does not show that a failure rate fell.
 
 ##### Scope
 
-The fixed waits of `tests/service.bash`, each with the check that reads the result.
+- The 12 fixed waits and the 3 reads after a write in `tests/service.bash`, each with the check that reads the result.
+- `tests/beacons.pl`, which reports when it listens.
+- A table of mutations and a script that runs them, in `tests/`, and a sentence in `README.md` that tells when to run them.
 
-Out of scope: the 20 s for which the test counts beacons, and `tests/role.bash`.
+Out of scope: the 20 s for which the test counts beacons; `tests/role.bash`; the check `new network reads a restarted legacy IOC`, which waits for its own pass condition; a result Incomplete and a list of planned checks in the output of the test.
 
 ##### Completion Criteria
 
-- Each fixed wait that has an observable sign of completion waits for this sign, up to a stated limit.
-- Each fixed wait that stays has its reason in a comment.
+- No wait of a fixed time is left in `tests/service.bash`, apart from the interval at which a helper asks again.
+- Each wait ends on the sign that the check design table names, or at its limit. At the limit the check fails, its output names the limit, and the later checks run.
+- A check whose step ended with a wrong result fails without waiting for the limit.
+- Each mutation of the table fails the checks that the table names, for the reason that it names.
 
 ##### Dependencies And Decisions
 
 - Priority decided 2026-12-31 (2026-12-30 PST): M3, M4, and M5 are done in this order. The order is no dependency.
+- Decided 2026-12-31 (2026-12-30 PST): the 3 reads after a write belong to the scope. The table of mutations and its script are tracked in `tests/`. The unchanged test runs six times: on each of the three systems with the tree of the distribution and with a tree of `tests/patched-tree.bash`, because each tree reaches checks that the other skips. The mutations run on Debian 13 only. A run is repeated only when the environment stopped it, when a prediction of a mutation was corrected, or when a file of the test changed.
+- Observed 2026-12-31T05:06Z to 05:12Z (2026-12-30 21:06 to 21:12 PST) with probes that judge nothing, in the containers of the test on Debian 13 (`systemd` 257), Rocky Linux 8.10 (`systemd` 239), and Rocky Linux 10.2 (`systemd` 257), with the tree of the distribution:
+  1. **Write.** After 20 writes through the gateway on each system, the first read at the IOC held the new value each time.
+  2. **Refused write.** `caput` answers `Write access denied` with status 1 in about 0.1 s, and the IOC keeps its value. This holds for a read-only PV on the three systems, and for an instance with an invalid access file on Debian 13.
+  3. **Reload.** The gateway writes the line `Reading access security files` to its log after it read the access file and before it reads the PV list. The line is therefore no sign that the reload ended. The thread that reads both files also sends answers to clients, so an answer to a request that is sent after the line comes after the reload. Other threads send as well; they were not told apart, and are taken to be the client side toward the IOCs.
+  4. **Kill.** `systemd` reports `activating` and `auto-restart` with `MainPID=0`, and after 5 s `active` and `running` with `NRestarts` one higher. Both versions of `systemd` have this property.
+  5. **Refused start.** `systemctl start` returns status 1 after the check of the start script failed, and the journal holds the message at that moment.
+  6. **Gateway that ends at once.** `systemctl start` returns status 0. At the first reading the gateway still runs. At the second reading, 0.2 s later, `ExecMainExitTimestampMonotonic` is not 0 and `ExecMainStatus` is 255.
 
 ##### Implementation Plan
 
-Plan Status: draft
-Plan Acceptance: none
-Implementation Authorization: none
+Plan Status: accepted
+Plan Acceptance: 2026-12-31
+Implementation Authorization: 2026-12-31
 Superseded Plan Artifacts: none
 
-1. `tests/service.bash`: name the sign of completion for each wait, such as a line in the log after a reload or the value at the IOC, and wait for it; closed by T1 and T2.
+1. `tests/service.bash`: four helpers, each with a limit of 30 s, the limit of `wait_for`. At its limit a helper adds a note such as `(no change in 30 s)` to the value that the check prints, so the check fails and tells why; closed by T1 to T3.
+   - `changed`: asks for a value until it differs from the value before the step.
+   - `reloaded`: waits for a further line `Reading access security files` in the log of the instance, and then reads a PV through this instance.
+   - `restarted`: waits until `NRestarts` of the unit grew and the unit runs, or until the unit failed.
+   - `ended`: waits until `ExecMainExitTimestampMonotonic` of the unit is not 0.
+2. `tests/beacons.pl` prints `ready` once it listens, and `beacons` in `tests/service.bash` reads this line from both listeners before it starts the units; closed by T1 and T2.
+3. `tests/service.bash`: each place of the check design table uses its sign in place of the fixed wait; closed by T1 to T3.
+4. `tests/service-mutations.json` holds the table of mutations with the checks that each must fail. `tests/mutate.pl`, in Perl with core modules only, copies the tracked files to a directory under `work/`, applies one mutation, stops unless its old text occurs exactly once, records the SHA-256 of the changed file, runs the test, and compares the failed checks with the table; closed by T2 to T4.
+5. `README.md`, section Test: the mutations run when a check of the test changes, not when the gateway changes; closed by T2.
+
+###### Check design
+
+Each check reads the value before its step itself, so it does not rest on the state that an earlier check left.
+
+| Check | Step | Sign that the step ended | Expected value and its source |
+| --- | --- | --- | --- |
+| `write to a writable PV reaches the IOC` | Write 55 to `GWT:WRITE` | `changed` at the IOC | 55, the written value; `tests/test.db` sets 22 |
+| `new PV is served after the reload` | Reload after a line for `GWT:LATE` | `reloaded` | 44, from `tests/test.db` |
+| `a killed gateway starts again` | `SIGKILL` to the unit | `restarted` | `active` with another process |
+| `earlier access rules stay in force` | Reload with a syntax error, then write 56 | `reloaded`, then `changed` at the IOC | 56, the written value |
+| `log from the last reload on shows no failure` | Reload with the valid file | `reloaded` | The line of the reload and no line after it |
+| The three checks of beacons | Start of both listeners | `ready` from each listener | Counts as before |
+| `IOC that admits the gateway host takes the write` | Write 63 to `GWT:GUARDED` | `changed` at the IOC | 63; `tests/guarded.db` sets 61 |
+| `configuration linked to a root-only file is refused` | Start of the instance | None is needed: the start has returned. The check calls `journalctl --sync` first | No process, and the message of the start script |
+| `invalid access file admits no write` | Write 66 through the instance | The answer `Write access denied` of `caput`. Without this answer: `changed` at the IOC | The answer, and 55 at the IOC |
+| `allowed address writes from new to legacy` | Write 81 | `changed` at the IOC | 81 |
+| `allowed address writes from legacy to new` | Write 82 to `GWT:NEW` | `changed` at the IOC | 82; `tests/test-new.db` sets 77 |
+| `a reload moves the write permission` | Reload, then write 86 | `reloaded`, then `changed` at the IOC | 86, and a refusal for the earlier writer |
+| `without PCAS support the gateway refuses -check_client_ip` | Start of both instances | `ended` | No gateway process, and `Bad option` in the journal |
+
+###### Mutations
+
+Each row changes `tests/service.bash` in one place. The predictions are written before the series. One row covers one helper; the other places that use the same helper have no row of their own and rest on T1.
+
+| ID | Change | Tree | Checks that must fail | Reason |
+| --- | --- | --- | --- | --- |
+| `write-lost` | The write of 55 becomes a read | Distribution | `write to a writable PV reaches the IOC`; also `put log names the write` and `put log of the earlier run is kept` | No change at the IOC: the note of the limit |
+| `reload-lost` | The first reload becomes a command that does nothing | Distribution | `new PV is served after the reload` | No further line in the log: the note of the limit |
+| `kill-lost` | `SIGKILL` becomes a command that does nothing | Distribution | `a killed gateway starts again`; also `put log of the earlier run is kept` | `NRestarts` does not grow: the note of the limit |
+| `listener-absent` | The first listener sleeps and reports nothing | Distribution | `beacons reach the client and not the IOC` and `beacons also reach an address in the list` | No `ready`: the note of the limit, and a count of 0 |
+| `end-absent` | The option `-check_client_ip` is taken out of both instances | Distribution | `without PCAS support the gateway refuses -check_client_ip` | The gateway runs on: the note of the limit, and a process |
+| `two-way-write-lost` | The write of 81 becomes a read | Patched | `allowed address writes from new to legacy`; also `refused writes change no value` and `put log names the address of the writer` | No change at the IOC: the note of the limit |
+| `reload-without-effect` | No line for `GWT:LATE` is added before the reload | Distribution | `new PV is served after the reload` | `not found`, without the note of the limit |
+| `write-admitted` | The access file of the instance `badrule` is valid | Distribution | `invalid access file admits no write` | No refusal, and 66 at the IOC, without the note of the limit |
+| `faults-exchanged` | Each of the three refused instances gets the fault of another one | Distribution | The three checks `start is refused for its own cause` | The message of another cause |
+| `other-file-missing` | The access file of `nolist` is removed in place of its PV list | Distribution | `nolist: start is refused for its own cause` | `missing: access` |
+
+The last two rows are the mutations that proved the checks of the refused starts. They are added so that the table holds every mutation of this test.
 
 ##### Test Plan
 
 | Label | Layer | Method | Environment | Expected Result |
 | --- | --- | --- | --- | --- |
-| T1 | Integration | Run `tests/service.bash` | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes |
-| T2 | Integration | Run a copy in which a step that a check waits for never completes | Containers, Debian 13 and Rocky Linux 8.10 | The check fails at its limit, and the later checks still run |
+| T1 | Integration | Run the unchanged `tests/service.bash` six times: each system with the tree of the distribution and with a tree of `tests/patched-tree.bash` | Containers, Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2 | Every check passes, and no output holds a note of a limit |
+| T2 | Integration | Run the six mutations in which a sign never comes, `write-lost` to `two-way-write-lost`, after T1 passed | Containers, Debian 13 | The named checks fail with the note of the limit, no other check fails, and the run reaches its last check |
+| T3 | Integration | Run the two mutations in which the sign comes and the result is wrong, `reload-without-effect` and `write-admitted` | Containers, Debian 13 | The named check fails without a note of the limit |
+| T4 | Integration | Run `faults-exchanged` and `other-file-missing` through the same script | Containers, Debian 13 | The named checks fail as the table says |
 
 ##### Verification Results
 
 | Label | Observed At | Environment | Result | Evidence |
 | --- | --- | --- | --- | --- |
-| T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
-| T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+| T1 | 2026-12-31T05:31Z to 05:43Z (2026-12-30 21:31 to 21:43 PST) | Containers, Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2, EPICS base 7.0.10 | Passed. Each system passed 55 checks with the tree of the distribution and 69 with the patched tree, and no output holds a note of a limit. A run took 103 s to 167 s | `tests/service.bash`, SHA-256 `7357a089d78e` |
+| T2 | 2026-12-31T05:43Z to 06:05Z (2026-12-30 21:43 to 22:05 PST) | Containers, Debian 13, EPICS base 7.0.10 | Passed. Each of the six mutations failed the checks that the table names and no other, the intended check held the note of its limit, and each run reached its last check | `tests/mutate.pl` with `tests/service-mutations.json` |
+| T3 | 2026-12-31T05:43Z to 06:05Z (2026-12-30 21:43 to 22:05 PST) | Containers, Debian 13, EPICS base 7.0.10 | Passed. `reload-without-effect` failed with `not found` and `write-admitted` with `written 66`, both without a note of a limit | `tests/mutate.pl` with `tests/service-mutations.json` |
+| T4 | 2026-12-31T05:43Z to 06:05Z (2026-12-30 21:43 to 22:05 PST) | Containers, Debian 13, EPICS base 7.0.10 | Passed. `faults-exchanged` failed the three checks, and `other-file-missing` the check of `nolist` | `tests/mutate.pl` with `tests/service-mutations.json` |
 
 ##### Closure Evidence
 

@@ -23,6 +23,8 @@ readonly TWO_WAY="ca-gateway@legacy-to-new.service ca-gateway@new-to-legacy.serv
 # sudo asks for a password when no rule matches, and names the command when a
 # refusing rule matches.
 readonly REFUSED='(password is required|is not allowed to execute).*exit=1$'
+# Seconds that a helper waits for a sign of the target before it reports the limit.
+readonly LIMIT=30
 fails=0
 total=0
 
@@ -66,6 +68,84 @@ function wait_for {
     done
     return 1
 }
+# Each helper below waits for a sign that a step ended, and adds a note at the limit, which
+# fails the check that prints it.
+
+# Prints the output of a command once it differs from the value before a step.
+# Arguments: value before, command...
+function changed {
+    local before="$1" end=$((SECONDS + LIMIT)) now
+    shift
+    while true; do
+        now="$("$@")"
+        if [[ "${now}" != "${before}" ]]; then
+            printf "%s" "${now}"
+            return 0
+        fi
+        if ((SECONDS >= end)); then
+            printf "%s (no change in %s s)" "${now}" "${LIMIT}"
+            return 0
+        fi
+        sleep 0.2
+    done
+}
+
+# Prints the number of reloads in the log of an instance: instance
+function reloads { gw "grep -c 'Reading access security files' /var/log/ca-gateway/$1.log 2>/dev/null || true"; }
+
+# Waits for a reload after the given number of them. The gateway writes the line before it
+# reads the PV list, and answers clients from the same thread, so the read that follows
+# the line returns after the reload.
+# Arguments: instance, reloads before, command that reads a PV through the instance...
+function reloaded {
+    local instance="$1" before="$2" end=$((SECONDS + LIMIT))
+    shift 2
+    while [[ "$(reloads "${instance}")" -le "${before}" ]]; do
+        if ((SECONDS >= end)); then
+            printf " (no reload in %s s)" "${LIMIT}"
+            return 0
+        fi
+        sleep 0.2
+    done
+    "$@" >/dev/null 2>&1
+    return 0
+}
+
+# Prints the number of restarts of a unit by systemd: unit
+function restarts { gw "systemctl show --property=NRestarts --value $1"; }
+
+# Waits until systemd restarted a unit and it runs, or until the unit failed.
+# Arguments: unit, restarts before
+function restarted {
+    local unit="$1" before="$2" end=$((SECONDS + LIMIT)) count active state
+    while true; do
+        read -r count active state <<< "$(gw "systemctl show --property=NRestarts --value ${unit}; systemctl is-active ${unit}; systemctl show --property=SubState --value ${unit}" | xargs)"
+        if [[ "${active}" == failed || "${active}" == inactive ]]; then
+            return 0
+        fi
+        if [[ "${count}" -gt "${before}" && "${state}" == running ]]; then
+            return 0
+        fi
+        if ((SECONDS >= end)); then
+            printf " (no restart in %s s)" "${LIMIT}"
+            return 0
+        fi
+        sleep 0.2
+    done
+}
+
+# Waits until the main process of a unit ended: unit
+function ended {
+    local unit="$1" end=$((SECONDS + LIMIT))
+    until [[ "$(gw "systemctl show --property=ExecMainExitTimestampMonotonic --value ${unit}")" =~ ^[1-9] ]]; do
+        if ((SECONDS >= end)); then
+            printf "(no end in %s s) " "${LIMIT}"
+            return 0
+        fi
+        sleep 0.2
+    done
+}
+
 # Starts an IOC with its own access rules: access security file
 function start_guarded {
     docker rm --force "${GUARDED}" >/dev/null 2>&1
@@ -74,21 +154,25 @@ function start_guarded {
     wait_for client caget -t -w 2 GWT:GUARDED
 }
 
-# Stops units, starts them again while two hosts listen, and prints the beacons of
+# Stops units, starts them again once two hosts listen, and prints the beacons of
 # the first 20 s, as "<count at the first host> <count at the second host> <repeated numbers>"
 # Arguments: units, then host and sender address of each of the two listeners
 function beacons {
-    local units="$1" first second
+    local units="$1" first second line fd note=""
     gw "systemctl stop ${units}" >/dev/null
     exec 3< <(docker exec "$2" perl /src/tests/beacons.pl "$3" 20)
     exec 4< <(docker exec "$4" perl /src/tests/beacons.pl "$5" 20)
-    sleep 1
+    for fd in 3 4; do
+        if ! read -r -t "${LIMIT}" -u "${fd}" line || [[ "${line}" != ready ]]; then
+            note=" (no ready in ${LIMIT} s)"
+        fi
+    done
     gw "systemctl start ${units}" >/dev/null
     first="$(cat <&3)"
     second="$(cat <&4)"
     exec 3<&- 4<&-
-    printf "%s %s %s" "$(grep -c . <<< "${first}")" "$(grep -c . <<< "${second}")" \
-        "$(printf "%s\n" "${first}" | sort | uniq -d | grep -c .)"
+    printf "%s %s %s%s" "$(grep -c . <<< "${first}")" "$(grep -c . <<< "${second}")" \
+        "$(printf "%s\n" "${first}" | sort | uniq -d | grep -c .)" "${note}"
 }
 function listening { gw "ss -ltnH" | grep -qF "${GW_CLIENT_IP}:$1 "; }
 
@@ -164,9 +248,9 @@ check "client reads through the gateway" '^11$' "$(client caget -t -w 5 GWT:READ
 check "PV outside the list is refused" 'not found' "$(client caget -t -w 5 GWT:SECRET)"
 check "write to a read-only PV is refused" 'Write access denied' "$(client caput -w 5 GWT:READ 99)"
 check "read-only PV keeps its value" '^11$' "$(at_ioc GWT:READ)"
+before="$(at_ioc GWT:WRITE)"
 client caput -w 5 GWT:WRITE 55 >/dev/null
-sleep 1
-check "write to a writable PV reaches the IOC" '^55$' "$(at_ioc GWT:WRITE)"
+check "write to a writable PV reaches the IOC" '^55$' "$(changed "${before}" at_ioc GWT:WRITE)"
 check "outsider reads the log" 'exit=0$' "$(as outsider "grep -c 'PV Gateway Version' /var/log/ca-gateway/link.log")"
 check "put log names the write" 'GWT:WRITE' "$(gw "cat /var/log/ca-gateway/link.putlog")"
 check "log owner and mode" '^gateway-srv:gateway 644 gateway-srv:gateway 644$' "$(gw "stat -c '%U:%G %a' /var/log/ca-gateway/link.log /var/log/ca-gateway/link.putlog | xargs")"
@@ -174,26 +258,30 @@ check "log owner and mode" '^gateway-srv:gateway 644 gateway-srv:gateway 644$' "
 printf "%s\n" "== Reload and restart"
 as gwoper "printf 'GWT:LATE ALLOW READONLY 1\n' >> /etc/ca-gateway/link.pvlist" >/dev/null
 check "new PV is refused before the reload" 'not found' "$(client caget -t -w 3 GWT:LATE)"
+before="$(reloads link)"
 check "operator reloads" 'exit=0$' "$(as gwoper "sudo -n systemctl reload ${UNIT}")"
-sleep 3
-check "new PV is served after the reload" '^44$' "$(client caget -t -w 10 GWT:LATE)"
+note="$(reloaded link "${before}" client caget -t -w 5 GWT:READ)"
+check "new PV is served after the reload" '^44$' "$(client caget -t -w 10 GWT:LATE)${note}"
 old_pid="$(gw "systemctl show --property=MainPID --value ${UNIT}")"
+before="$(restarts "${UNIT}")"
 gw "systemctl kill -s KILL ${UNIT}" >/dev/null
-sleep 6
+note="$(restarted "${UNIT}" "${before}")"
 wait_for listening 5064
 new_pid="$(gw "systemctl show --property=MainPID --value ${UNIT}")"
-check "a killed gateway starts again" '^active changed$' "$(gw "systemctl is-active ${UNIT}") $([[ "${old_pid}" != "${new_pid}" ]] && printf changed)"
+check "a killed gateway starts again" '^active changed$' "$(gw "systemctl is-active ${UNIT}") $([[ "${old_pid}" != "${new_pid}" ]] && printf changed)${note}"
 check "put log of the earlier run is kept" 'GWT:WRITE' "$(gw "cat /var/log/ca-gateway/link.putlog.[0-9]*")"
 gw "cd /etc/ca-gateway && cp link.access good.access && printf 'ASG(WRITABLE { RULE(1,READ\n' > link.access" >/dev/null
+before="$(reloads link)"
 check "reload with an access syntax error reports success" 'exit=0$' "$(as gwoper "sudo -n systemctl reload ${UNIT}")"
-sleep 3
+note="$(reloaded link "${before}" client caget -t -w 5 GWT:READ)"
+before="$(at_ioc GWT:WRITE)"
 client caput -w 5 GWT:WRITE 56 >/dev/null
-sleep 1
-check "earlier access rules stay in force" '^56$' "$(at_ioc GWT:WRITE)"
+check "earlier access rules stay in force" '^56$' "$(changed "${before}" at_ioc GWT:WRITE)${note}"
 check "log reports the rejected access file" 'Failed to install access security file' "$(gw "tail -n 20 /var/log/ca-gateway/link.log")"
+before="$(reloads link)"
 gw "cd /etc/ca-gateway && cat good.access > link.access && rm good.access && systemctl reload ${UNIT}" >/dev/null
-sleep 3
-check "log from the last reload on shows no failure" '^[^;]*Reading access security files$' "$(gw "tac /var/log/ca-gateway/link.log | sed '/Reading access security files/q' | tac")"
+note="$(reloaded link "${before}" client caget -t -w 5 GWT:READ)"
+check "log from the last reload on shows no failure" '^[^;]*Reading access security files$' "$(gw "tac /var/log/ca-gateway/link.log | sed '/Reading access security files/q' | tac")${note}"
 client caput -w 5 GWT:WRITE 55 >/dev/null
 docker restart "${GW}" >/dev/null
 wait_for listening 5064
@@ -210,9 +298,9 @@ printf "%s\n" "== IOC with its own access rules"
 start_guarded /src/tests/guarded-other.acf
 check "IOC that does not admit the gateway host refuses the write" 'Write access denied' "$(client caput -w 5 GWT:GUARDED 62)"
 start_guarded /src/site-template/example/ioc.acf
+before="$(ca "${GUARDED}" 127.0.0.1 5064 caget -t -w 3 GWT:GUARDED)"
 client caput -w 5 GWT:GUARDED 63 >/dev/null
-sleep 1
-check "IOC that admits the gateway host takes the write" '^63$' "$(ca "${GUARDED}" 127.0.0.1 5064 caget -t -w 3 GWT:GUARDED)"
+check "IOC that admits the gateway host takes the write" '^63$' "$(changed "${before}" ca "${GUARDED}" 127.0.0.1 5064 caget -t -w 3 GWT:GUARDED)"
 check "IOC refuses a direct write from another host" 'Write access denied' "$(ca "${IOC}" "${GUARDED_IP}" 5064 caput -w 5 GWT:GUARDED 64)"
 
 printf "%s\n" "== Unsafe configuration"
@@ -233,15 +321,20 @@ for bad in nolist noread noaddr; do
     gw "systemctl stop ca-gateway@${bad}.service" >/dev/null
 done
 gw "printf 'ROOT_ONLY=1\nSERVER_ADDR=${GW_CLIENT_IP}\nCLIENT_ADDR=${IOC_IP}\nSERVER_PORT=5074\n' > /root/only.conf; chmod 600 /root/only.conf; cd /etc/ca-gateway && cp link.pvlist linked.pvlist && cp link.access linked.access" >/dev/null
+# The start returns after the start script refused the instance, so nothing is waited for.
 as gwoper "ln -s /root/only.conf /etc/ca-gateway/linked.conf; sudo -n systemctl start ca-gateway@linked.service" >/dev/null
-sleep 1
-check "configuration linked to a root-only file is refused" '^none .*linked.conf is not readable' "$(gw "pgrep -f 'prefix [^ ]*:linked ' || printf 'none '; journalctl --no-pager -o cat -u ca-gateway@linked.service")"
+check "configuration linked to a root-only file is refused" '^none .*linked.conf is not readable' "$(gw "pgrep -f 'prefix [^ ]*:linked ' || printf 'none '; journalctl --sync; journalctl --no-pager -o cat -u ca-gateway@linked.service")"
 gw "systemctl stop ca-gateway@linked.service" >/dev/null
 gw "cd /etc/ca-gateway && for x in conf pvlist access; do cp link.\$x badrule.\$x; done; printf 'SERVER_PORT=5074\nHOST=x\nNAME=x\nCONF=x\nLOG=x\n' >> badrule.conf; printf 'ASG(WRITABLE) { RULE(1,WRITE\n' > badrule.access; systemctl start ca-gateway@badrule.service" >/dev/null
 check "invalid access file: gateway answers" '^yes 1 55$' "$(wait_for listening 5074 && printf yes || printf no) $(gw "pgrep -c -f 'prefix [^ ]*:badrule '") $(ca "${CLIENT}" "${GW_CLIENT_IP}" 5074 caget -t -w 5 GWT:WRITE)"
-ca "${CLIENT}" "${GW_CLIENT_IP}" 5074 caput -w 5 GWT:WRITE 66 >/dev/null
-sleep 1
-check "invalid access file admits no write" '^55$' "$(at_ioc GWT:WRITE)"
+# The refusal that caput prints ends the write. Without it, the value at the IOC is awaited.
+before="$(at_ioc GWT:WRITE)"
+if [[ "$(ca "${CLIENT}" "${GW_CLIENT_IP}" 5074 caput -w 5 GWT:WRITE 66)" == *"Write access denied"* ]]; then
+    after="refused $(at_ioc GWT:WRITE)"
+else
+    after="written $(changed "${before}" at_ioc GWT:WRITE)"
+fi
+check "invalid access file admits no write" '^refused 55$' "${after}"
 gw "systemctl stop ca-gateway@badrule.service" >/dev/null
 
 printf "%s\n" "== Two networks, both directions"
@@ -256,10 +349,12 @@ if grep -q CAS_HAS_CHECK_CLIENT_IP "${EPICS_ENV_PATH}${TREE#/opt/epics}/modules/
     check "both instances run" '^active active$' "$(gw "systemctl is-active ${TWO_WAY} | xargs")"
     check "new network reads a legacy PV" '^11$' "$(client caget -t -w 10 GWT:READ)"
     check "legacy network reads a new PV" '^77$' "$(ca "${LEGACY_FAKE}" "${GW_IOC_IP}" 5064 caget -t -w 10 GWT:NEW)"
+    before="$(at_ioc GWT:WRITE)"
     ca "${NEW_IOC}" "${GW_CLIENT_IP}" 5064 caput -w 5 GWT:WRITE 81 >/dev/null
-    check "allowed address writes from new to legacy" '^81$' "$(at_ioc GWT:WRITE)"
+    check "allowed address writes from new to legacy" '^81$' "$(changed "${before}" at_ioc GWT:WRITE)"
+    before="$(at_new_ioc GWT:NEW)"
     ca "${IOC}" "${GW_IOC_IP}" 5064 caput -w 5 GWT:NEW 82 >/dev/null
-    check "allowed address writes from legacy to new" '^82$' "$(at_new_ioc GWT:NEW)"
+    check "allowed address writes from legacy to new" '^82$' "$(changed "${before}" at_new_ioc GWT:NEW)"
     check "another address on the new network cannot write" 'Write access denied' "$(client caput -w 5 GWT:WRITE 83)"
     check "a sent host name gives no write from new to legacy" 'Write access denied' "$(ca "${NEW_FAKE}" "${GW_CLIENT_IP}" 5064 caput -w 5 GWT:WRITE 84)"
     check "a sent host name gives no write from legacy to new" 'Write access denied' "$(ca "${LEGACY_FAKE}" "${GW_IOC_IP}" 5064 caput -w 5 GWT:NEW 85)"
@@ -267,16 +362,18 @@ if grep -q CAS_HAS_CHECK_CLIENT_IP "${EPICS_ENV_PATH}${TREE#/opt/epics}/modules/
     check "the gateways form no loop" 'not found' "$(ca "${LEGACY_FAKE}" "${GW_IOC_IP}" 5064 caget -t -w 5 GWT:READ)"
     check "allowed address cannot stop the gateway" 'Write access denied' "$(ca "${NEW_IOC}" "${GW_CLIENT_IP}" 5064 caput -w 5 "$(gw hostname):legacy-to-new:quitFlag" 1)"
     check "put log names the address of the writer" "@${NEW_IOC_IP} GWT:WRITE" "$(gw "cat /var/log/ca-gateway/legacy-to-new.putlog")"
+    before="$(reloads legacy-to-new)"
     gw "sed -i 's/${NEW_IOC_IP}/${CLIENT_IP}/' /etc/ca-gateway/legacy-to-new.access && systemctl reload ca-gateway@legacy-to-new.service" >/dev/null
-    sleep 3
+    note="$(reloaded legacy-to-new "${before}" client caget -t -w 5 GWT:READ)"
+    before="$(at_ioc GWT:WRITE)"
     client caput -w 5 GWT:WRITE 86 >/dev/null
-    check "a reload moves the write permission" '^86 .*Write access denied' "$(at_ioc GWT:WRITE) $(ca "${NEW_IOC}" "${GW_CLIENT_IP}" 5064 caput -w 5 GWT:WRITE 87)"
+    check "a reload moves the write permission" '^86 .*Write access denied' "${note# }$(changed "${before}" at_ioc GWT:WRITE) $(ca "${NEW_IOC}" "${GW_CLIENT_IP}" 5064 caput -w 5 GWT:WRITE 87)"
     check "opposite instances send no beacon twice" '^[1-9][0-9]* [1-9][0-9]* 0$' "$(beacons "${TWO_WAY}" "${CLIENT}" "${GW_CLIENT_IP}" "${LEGACY_FAKE}" "${GW_IOC_IP}")"
     docker restart "${IOC}" >/dev/null
     check "new network reads a restarted legacy IOC" '^11$' "$(wait_for client caget -t -w 2 GWT:READ; client caget -t -w 5 GWT:READ)"
 else
-    sleep 2
-    check "without PCAS support the gateway refuses -check_client_ip" '^0 .*Bad option: -check_client_ip' "$(gw "pgrep -c -x ca-gateway; journalctl --no-pager -o cat -u ca-gateway@legacy-to-new.service | grep -m 1 'Bad option'" | xargs)"
+    note="$(ended ca-gateway@legacy-to-new.service)"
+    check "without PCAS support the gateway refuses -check_client_ip" '^0 .*Bad option: -check_client_ip' "${note}$(gw "pgrep -c -x ca-gateway; journalctl --sync; journalctl --no-pager -o cat -u ca-gateway@legacy-to-new.service | grep -m 1 'Bad option'" | xargs)"
 fi
 gw "systemctl stop ${TWO_WAY}; systemctl start ${UNIT}" >/dev/null
 wait_for listening 5064
