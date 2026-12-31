@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: No milestone is assigned. Decide the priority of M3 and M4 in the Backlog of `docs/milestone-1ea7468.md`.
+Next session entry point: Record the push and the CI runs of the M3 commit under Closure Evidence of M3 in `docs/milestone-1ea7468.md` and complete M3. Then review the plans of M4 and M5 there with the owner, in this order.
 
 ## Milestone
 
@@ -17,6 +17,9 @@ Next session entry point: No milestone is assigned. Decide the priority of M3 an
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Host setup | M1 | Install and configure a gateway host with an Ansible role | Milestone | Complete | No | M2, D1, D2 | One run of the role on a fresh Rocky Linux 8.10 or Debian 13 host installs both directions through the make targets and sets the firewall, routes, beacons, and forwarding; the access checks pass, a second run changes no setting, and a missing required value stops the run before any change; [detail](#m1---install-and-configure-a-gateway-host-with-an-ansible-role) |
 | Host setup | M2 | Send beacons to the clients and describe the access rules for IOCs | Milestone | Complete | No | D1 | Every instance sends beacons to the clients on its subnet without a setting, and to the addresses that its `.conf` file names; the README tells which address an IOC with its own access rules must admit, and a test shows both; [detail](#m2---send-beacons-to-the-clients-and-describe-the-access-rules-for-iocs) |
+| Tests | M3 | Name the cause in the checks of refused starts | Milestone | In progress | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
+| Tests | M4 | Replace the fixed waits of the service test | Milestone | Not started | Yes | | `tests/service.bash` waits for an observable sign in place of each fixed wait that has one; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
+| Host setup | M5 | Run the CA repeater as a service of its own | Milestone | Not started | Yes | D1, D3 | One `caRepeater` service serves both instances: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and the role changes a host with the earlier service to this form; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
 
 ### Decisions
 
@@ -24,6 +27,14 @@ Next session entry point: No milestone is assigned. Decide the priority of M3 an
 | --- | --- | --- |
 | D1 | This repository covers the settings that a gateway host needs beyond the service: beacon addresses, access rules for IOCs, firewall rules by client network, static routes, and an Ansible role. Examples and tests use simulated addresses from the documentation ranges 192.0.2.0/24, 198.51.100.0/24, and 203.0.113.0/24. Values of real hosts stay outside the repository. PVAccess gateways and an Archiver proxy are excluded. | 2026-12-29 |
 | D2 | The role follows the role of `atftp-env`: it lives in `ansible/roles/`, installs through the make targets, sets the firewall for each client network, and stops before any change when a required value is missing. Unlike that role it supports Rocky Linux 8.10 and Debian 13. Both use `firewalld`, which must be active before the run. The two systems configure networks in different ways, so the role sets the routes with one `systemd` service that is the same on both. | 2026-12-29 |
+| D3 | The CA repeater runs as a `systemd` service of its own. Each instance names it with `Wants` and `After`, not with `Requires`, so that an administrator can stop it without the instances. It keeps running after the instances stop, because other CA clients of the host can use it. A client registers at a repeater only once, so the service starts the running instances again whenever a new repeater holds the port. | 2026-12-31 |
+
+### Assignment History
+
+| Work Identity | From Canonical | To Canonical | Target Commit | Authority Moved At |
+| --- | --- | --- | --- | --- |
+| M3 | `docs/milestone-1ea7468.md`, Backlog | `docs/milestone-1ea7468.md`, Milestone | this synchronization commit | this synchronization commit |
+| M4 | `docs/milestone-1ea7468.md`, Backlog | `docs/milestone-1ea7468.md`, Milestone | this synchronization commit | this synchronization commit |
 
 ### Milestone Details
 
@@ -193,26 +204,12 @@ Superseded Plan Artifacts: none
 - Commit `52e6ba1` is on `origin/master`, observed 2026-12-29T09:26Z after a fetch.
 - The GitHub Actions runs 52491007326 (Debian 13) and 52491007208 (Rocky Linux 8.10) of this commit passed with 51 checks each. The check of both instances needs a PCAS that supports the check of client addresses, and ran only in the local test.
 
-## Backlog
-
-Backlog rows are unassigned, use the same schema, and are excluded from the
-release tally.
-
-### Work
-
-| Group | ID | Work unit | Type | Status | Ready | Deps | Done when / Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Tests | M3 | Name the cause in the checks of refused starts | Milestone | Open | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
-| Tests | M4 | Replace the fixed waits of the service test | Milestone | Open | No | | `tests/service.bash` waits for an observable sign in place of each fixed wait that has one; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
-
-### Backlog Details
-
 #### M3 - Name the cause in the checks of refused starts
 
 Origin: 1ea7468 / M3
 Identity History: none
 GitHub Issue: none
-Status: Open
+Status: In progress
 
 ##### Summary
 
@@ -230,13 +227,13 @@ Out of scope: the messages themselves, and other checks.
 
 ##### Dependencies And Decisions
 
-- Open since 2026-12-30: priority and scope are not decided.
+- Priority decided 2026-12-31 (2026-12-30 PST): M3, M4, and M5 are done in this order. The order is no dependency.
 
 ##### Implementation Plan
 
-Plan Status: draft
-Plan Acceptance: none
-Implementation Authorization: none
+Plan Status: accepted
+Plan Acceptance: 2026-12-31
+Implementation Authorization: 2026-12-31
 Superseded Plan Artifacts: none
 
 1. `tests/service.bash`: `noread` and `noaddr` require the message of `start-gateway` in the journal, which names the file or the variable. For `nolist`, `systemd` reports only `Assertion failed` and names no file, so this check requires that message and that the PV list is the only one of the three files that is missing; closed by T1 and T2.
@@ -252,8 +249,8 @@ Superseded Plan Artifacts: none
 
 | Label | Observed At | Environment | Result | Evidence |
 | --- | --- | --- | --- | --- |
-| T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
-| T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+| T1 | 2026-12-31T02:02Z (2026-12-30 18:02 PST) | Containers, Debian 13 and Rocky Linux 8.10, EPICS base 7.0.10 | Passed, 55 checks on each system | `tests/service.bash`, section "Unsafe configuration" |
+| T2 | 2026-12-31T02:02Z (2026-12-30 18:02 PST) | Containers, Debian 13 and Rocky Linux 8.10, EPICS base 7.0.10 | Passed. With exchanged faults the three new checks failed and named the other cause, while the earlier checks of the same instances passed. With the access file of `nolist` missing in place of its PV list, only the new check of `nolist` failed, with `missing: access`. The result was the same on both systems | Copies of `tests/service.bash` in which only the line that sets the faults differs |
 
 ##### Closure Evidence
 
@@ -264,7 +261,7 @@ Superseded Plan Artifacts: none
 Origin: 1ea7468 / M4
 Identity History: none
 GitHub Issue: none
-Status: Open
+Status: Not started
 
 ##### Summary
 
@@ -283,7 +280,7 @@ Out of scope: the 20 s for which the test counts beacons, and `tests/role.bash`.
 
 ##### Dependencies And Decisions
 
-- Open since 2026-12-30: priority and scope are not decided.
+- Priority decided 2026-12-31 (2026-12-30 PST): M3, M4, and M5 are done in this order. The order is no dependency.
 
 ##### Implementation Plan
 
@@ -307,6 +304,140 @@ Superseded Plan Artifacts: none
 | --- | --- | --- | --- | --- |
 | T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
 | T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M5 - Run the CA repeater as a service of its own
+
+Origin: 1ea7468 / M5
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+The CA client library of a gateway needs one CA repeater on the host. It receives the beacons of the IOCs on UDP port 5065 and passes them to each registered client. The library starts it with the first PV that a client asks for, when no program holds the port. `caRepeater` is not in the `PATH` of the service, so the start fails, and two effects follow:
+
+- The child process that failed stays as a defunct process of the gateway.
+- A thread of this gateway becomes the repeater of both instances. When this gateway stops, the other one receives no beacons any more, also after the first one has started again, because a client registers only once. It then learns late that an IOC has come back.
+
+##### Scope
+
+A service `ca-repeater.service` that both instances use: its unit, installation, check, and removal; the role; `README.md`; and checks in `tests/service.bash` and `tests/role.bash`.
+
+Out of scope: a repeater that another program of the host started, and the CA library.
+
+##### Completion Criteria
+
+- After a restart of one instance, a beacon still reaches the other instance, and reaches the restarted one again.
+- No gateway has a defunct child process.
+- The repeater runs on after both instances stopped, and the instances run on after an administrator stopped the repeater.
+- After the repeater ended by itself or an administrator started it again, a beacon reaches both instances without a further step.
+- On a host with the earlier service, `make install` and a restart of each instance, in either order, leave both registered at the new service. One run of the role does the same, and a second run changes nothing.
+- `README.md` tells how to stop the repeater, that a start of the repeater also restarts the running instances, and that the firewall of the gateway host must admit UDP to port 5065 from the IOCs.
+
+##### Dependencies And Decisions
+
+- D1: the scope of this repository.
+- D3: the form of the service.
+- Priority decided 2026-12-31 (2026-12-30 PST): M3, M4, and M5 are done in this order. The order is no dependency.
+- Observed 2026-12-31T01:47Z (2026-12-30 17:47 PST) in a private network namespace on Debian 13 with EPICS base 7.0.10 and two gateways of the pinned source. Without a repeater service a beacon reached both; after the gateway that held port 5065 was restarted it reached this one only. With `caRepeater` as a separate process it reached the other gateway in every step. After `caRepeater` itself was started again it reached neither. A second `caRepeater` ends with status 0 while the port is in use.
+- Observed 2026-12-31T02:46Z (2026-12-30 18:46 PST) in a container with Debian 13 and `systemd`, with the installed service and a trial form of the units of the plan. A beacon reached both instances after each of these steps: the change from the earlier units with a restart of the instances in either order, a restart of one instance, a stop and a start of the repeater, its end by `SIGKILL`, and a restart of the container. The instances ran on while the repeater was stopped, and it ran on while they were stopped. No defunct process was left. Rocky Linux 8.10 was not tried.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `site-template/ca-repeater.service.in`: runs `caRepeater` of the EPICS base that the gateway was built with, from its place in the tree because it finds its libraries from there, as the service account and with the protection settings of the gateway unit. `Restart=always` with a delay of 30 s lets it take the port over when another program gives it up. After each start a step of the unit (`ExecStartPost`) waits until this process holds the port, and then requests a restart of the instances that run. It requests none when the process ends without the port. This step runs as root, because the service account cannot restart a unit. It does not wait for the restart (`systemctl --no-block`): the instances start after the repeater, so both would wait for each other until the start of the repeater times out; closed by T1.
+2. `site-template/ca-gateway@.service.in`: `Wants=` and `After=ca-repeater.service`; closed by T1.
+3. `configure/RULES_INSTALL` and `bin/setup-service.bash`: install, check, and remove the unit. The installation stops when the service account cannot run the program. The removal stops the service first; closed by T1.
+4. `ansible/roles/ca_gateway`: the unit belongs to the installed files and to the start record of each instance. When it changed or does not run, the role stops both instances, starts the repeater, and starts both; closed by T2.
+5. `README.md`: the behavior, the commands, and the firewall port of the completion criteria; closed by T1.
+6. `tests/service.bash` and `tests/role.bash`: the checks of the Test Plan; closed by T1 and T2.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | `tests/service.bash` with new checks. They use two instances without `-check_client_ip`, so that they also run with a PCAS that lacks this option. An instance registers at the repeater about 10 s after a client asked it for its first PV, so each check asks both instances for a PV and waits for this before it sends a beacon. The checks: beacons at both instances before and after a restart of one, no defunct process, stop of both instances, stop and start of the repeater, its end by `SIGKILL`, the change from the earlier units with a restart of the instances in either order, and a start of the repeater while another program holds the port. The new checks also run with the units before the change | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes, and no instance restarts while another program holds the port. With the earlier units the checks of the beacons and of the defunct process fail |
+| T2 | Integration | `tests/role.bash` with new checks: run the role on a fresh host, a second time, and on a host that an earlier version of the role set up | Containers, Debian 13 and Rocky Linux 8.10 | One repeater serves both instances after the first and the third run, and the second run changes nothing |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+| T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+## Backlog
+
+Backlog rows are unassigned, use the same schema, and are excluded from the
+release tally.
+
+### Work
+
+| Group | ID | Work unit | Type | Status | Ready | Deps | Done when / Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Source | M6 | Study the gateway source and its use of the CA client library | Milestone | Open | No | D1 | A tracked document describes how the gateway uses the CA client library and PCAS, and each defect found has a decision of its own; [detail](#m6---study-the-gateway-source-and-its-use-of-the-ca-client-library) |
+
+### Backlog Details
+
+#### M6 - Study the gateway source and its use of the CA client library
+
+Origin: 1ea7468 / M6
+Identity History: none
+GitHub Issue: none
+Status: Open
+
+##### Summary
+
+A gateway registers at the CA repeater only once, so it receives no beacons after the repeater was started again. This came to light by chance, from a defunct process. The source of the gateway, and the parts of the CA client library and of PCAS that it uses, were not read as a whole.
+
+##### Scope
+
+The pinned source of the gateway, and its calls into the CA client library and PCAS.
+
+Out of scope: changes of that code, which need work items of their own.
+
+##### Completion Criteria
+
+- A tracked document describes the life of a channel through the gateway: search, connection, monitor, write, loss of the IOC, and return of the IOC.
+- Each defect found is recorded with its evidence and a decision.
+
+##### Dependencies And Decisions
+
+- D1: the scope of this repository.
+- Open since 2026-12-31 (2026-12-30 PST): priority and scope are not decided.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. Read the source along the life of a channel, and confirm each statement about behavior by a run; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | Run the gateway for each behavior that the document states | Containers, Debian 13 | Each statement is observed |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13 | Pending | none |
 
 ##### Closure Evidence
 

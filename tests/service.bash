@@ -220,9 +220,16 @@ for bad in nolist noread noaddr; do
     gw "cd /etc/ca-gateway && for x in conf pvlist access; do cp link.\$x ${bad}.\$x; done; sed -i 's/5064/5074/' ${bad}.conf" >/dev/null
 done
 gw "cd /etc/ca-gateway && rm nolist.pvlist && chown root:root noread.pvlist && chmod 600 noread.pvlist && sed -i '/SERVER_ADDR/d' noaddr.conf" >/dev/null
+# systemd names no file when an assertion fails, so the test adds the files that are missing.
+declare -A cause=(
+    [nolist]='Assertion failed.*missing: pvlist$'
+    [noread]='/noread.pvlist is not readable.*missing:$'
+    [noaddr]='SERVER_ADDR is not set in [^ ]*/noaddr.conf.*missing:$'
+)
 for bad in nolist noread noaddr; do
     check "${bad}: start reports the failure" 'exit=1$' "$(gw "systemctl start ca-gateway@${bad}.service; printf 'exit=%s' \$?")"
     check "${bad}: gateway does not run" '^none$' "$(gw "pgrep -f 'prefix [^ ]*:${bad} ' || printf none")"
+    check "${bad}: start is refused for its own cause" "${cause[${bad}]}" "$(gw "journalctl --sync; journalctl --no-pager -o cat -u ca-gateway@${bad}.service; cd /etc/ca-gateway; printf 'missing:'; for x in conf pvlist access; do [[ -s ${bad}.\$x ]] || printf ' %s' \$x; done")"
     gw "systemctl stop ca-gateway@${bad}.service" >/dev/null
 done
 gw "printf 'ROOT_ONLY=1\nSERVER_ADDR=${GW_CLIENT_IP}\nCLIENT_ADDR=${IOC_IP}\nSERVER_PORT=5074\n' > /root/only.conf; chmod 600 /root/only.conf; cd /etc/ca-gateway && cp link.pvlist linked.pvlist && cp link.access linked.access" >/dev/null
