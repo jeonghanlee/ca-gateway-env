@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: Record the push and the CI runs of the M3 commit under Closure Evidence of M3 in `docs/milestone-1ea7468.md` and complete M3. Then review the plans of M4 and M5 there with the owner, in this order.
+Next session entry point: Review the plan of M4 in `docs/milestone-1ea7468.md` with the owner, then the plan of M5.
 
 ## Milestone
 
@@ -17,7 +17,7 @@ Next session entry point: Record the push and the CI runs of the M3 commit under
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Host setup | M1 | Install and configure a gateway host with an Ansible role | Milestone | Complete | No | M2, D1, D2 | One run of the role on a fresh Rocky Linux 8.10 or Debian 13 host installs both directions through the make targets and sets the firewall, routes, beacons, and forwarding; the access checks pass, a second run changes no setting, and a missing required value stops the run before any change; [detail](#m1---install-and-configure-a-gateway-host-with-an-ansible-role) |
 | Host setup | M2 | Send beacons to the clients and describe the access rules for IOCs | Milestone | Complete | No | D1 | Every instance sends beacons to the clients on its subnet without a setting, and to the addresses that its `.conf` file names; the README tells which address an IOC with its own access rules must admit, and a test shows both; [detail](#m2---send-beacons-to-the-clients-and-describe-the-access-rules-for-iocs) |
-| Tests | M3 | Name the cause in the checks of refused starts | Milestone | In progress | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
+| Tests | M3 | Name the cause in the checks of refused starts | Milestone | Complete | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
 | Tests | M4 | Replace the fixed waits of the service test | Milestone | Not started | Yes | | `tests/service.bash` waits for an observable sign in place of each fixed wait that has one; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
 | Host setup | M5 | Run the CA repeater as a service of its own | Milestone | Not started | Yes | D1, D3 | One `caRepeater` service serves both instances: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and the role changes a host with the earlier service to this form; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
 
@@ -209,7 +209,7 @@ Superseded Plan Artifacts: none
 Origin: 1ea7468 / M3
 Identity History: none
 GitHub Issue: none
-Status: In progress
+Status: Complete
 
 ##### Summary
 
@@ -254,7 +254,8 @@ Superseded Plan Artifacts: none
 
 ##### Closure Evidence
 
-- none
+- Commit `e7ae1c9` is on `origin/master`, observed 2026-12-31T02:57Z (2026-12-30 18:57 PST) after a fetch.
+- The GitHub Actions runs 52890170441 (Debian 13) and 52890170488 (Rocky Linux 8.10) of this commit passed with 55 checks each, and the three new checks passed in both.
 
 #### M4 - Replace the fixed waits of the service test
 
