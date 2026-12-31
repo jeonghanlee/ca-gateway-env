@@ -20,6 +20,8 @@ Next session entry point: Review the plan of M4 in `docs/milestone-1ea7468.md` w
 | Tests | M3 | Name the cause in the checks of refused starts | Milestone | Complete | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
 | Tests | M4 | Replace the fixed waits of the service test | Milestone | Not started | Yes | | `tests/service.bash` waits for an observable sign in place of each fixed wait that has one; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
 | Host setup | M5 | Run the CA repeater as a service of its own | Milestone | Not started | Yes | D1, D3 | One `caRepeater` service serves both instances: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and the role changes a host with the earlier service to this form; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
+| Tests | M7 | Move the Rocky Linux 10 test to 10.3 | Milestone | Blocked | No | G1 | The service test and its CI job run in a Rocky Linux 10.3 container with a tree for 10.3, and pass with the checks of both directions; [detail](#m7---move-the-rocky-linux-10-test-to-103) |
+| Tests | G1 | A release of EPICS-env-distribution with a tree for Rocky Linux 10.3 | External gate | Open | No | | The owner publishes the release; [detail](#g1---a-release-of-epics-env-distribution-with-a-tree-for-rocky-linux-103) |
 
 ### Decisions
 
@@ -374,6 +376,88 @@ Superseded Plan Artifacts: none
 | --- | --- | --- | --- | --- |
 | T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
 | T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M7 - Move the Rocky Linux 10 test to 10.3
+
+Origin: 1ea7468 / M7
+Identity History: none
+GitHub Issue: none
+Status: Blocked
+
+##### Summary
+
+The service test runs on Rocky Linux 10.2, because EPICS-env-distribution 1.5.0 holds a tree for `rocky-10.2` and none for `rocky-10.3`. The build finds the tree by the version of the system, so a 10.3 container needs a tree for 10.3.
+
+##### Scope
+
+`tests/Dockerfile.rocky-10.2`, `.github/workflows/rocky10.yml`, the usage text of `tests/service.bash` and `tests/patched-tree.bash`, and the places in `README.md` that name 10.2. The version `1.5.0` of the distribution is fixed in `tests/service.bash`, in `tests/patched-tree.bash`, and in the three workflows, so both scripts also learn to use another version.
+
+Out of scope: the Ansible role on Rocky Linux 10, and the trees of the two other systems.
+
+##### Completion Criteria
+
+- `tests/service.bash rocky-10.3` passes in a Rocky Linux 10.3 container with the tree for 10.3, and its checks of both directions run: the output holds the check `both instances run`. When the PCAS of that tree does not support the check of client addresses, the test skips them, so a tree of `tests/patched-tree.bash` is used.
+- The CI job of Rocky Linux 10 runs this test, and `README.md` names 10.3.
+- The tests of Debian 13 and Rocky Linux 8.10 still pass.
+
+##### Dependencies And Decisions
+
+- G1: the release that holds the tree. While it is Open: resume as Not started.
+- Decided 2026-12-31 (2026-12-30 PST): the test uses 10.2 until that release, and moves to 10.3 with it.
+- Observed 2026-12-31T03:08Z (2026-12-30 19:08 PST): `caget` and `softIoc` of the 10.2 tree run in a `rockylinux/rockylinux:10.3` container. The gateway was not built there, and the test was not run.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `tests/service.bash` and `tests/patched-tree.bash`: take the version of the distribution from an argument or a variable, with `1.5.0` as the default; closed by T1 and T2.
+2. `tests/Dockerfile.rocky-10.2` and `.github/workflows/rocky10.yml`: rename the Dockerfile to `rocky-10.3` with the 10.3 image, and check out the tree for 10.3 from the new release; closed by T1.
+3. `README.md` and the usage text: name 10.3 in place of 10.2; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | Run `tests/service.bash rocky-10.3` with the tree of the new release, or with a tree of `tests/patched-tree.bash` when the PCAS of the release does not support the check of client addresses | Container, Rocky Linux 10.3 | Every check passes, and the output holds the check `both instances run` |
+| T2 | Integration | Run `tests/service.bash` for `debian-13` and `rocky-8.10` with the tree of 1.5.0 | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Container, Rocky Linux 10.3 | Pending | none |
+| T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### G1 - A release of EPICS-env-distribution with a tree for Rocky Linux 10.3
+
+Origin: 1ea7468 / G1
+GitHub Issue: none
+Status: Open
+
+##### Summary
+
+M7 needs a tree `<version>/rocky-10.3/<base>` in a release of [EPICS-env-distribution](https://github.com/jeonghanlee/EPICS-env-distribution). The owner builds and publishes the releases of that repository. Release 1.5.0 holds `rocky-10.2` only.
+
+##### Completion Criteria
+
+- A tag of EPICS-env-distribution holds a directory `<version>/rocky-10.3`.
+
+##### Verification Results
+
+| Observed At | Result | Evidence |
+| --- | --- | --- |
+| 2026-12-31T03:23Z (2026-12-30 19:23 PST) | Pending | The tag `1.5.0` holds `rocky-10.2` and no `rocky-10.3`; recheck with `git ls-tree --name-only <tag> <version>/` in a clone of the repository |
 
 ##### Closure Evidence
 

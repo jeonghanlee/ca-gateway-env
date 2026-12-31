@@ -2,6 +2,7 @@
 
 [![Debian 13](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/debian13.yml/badge.svg)](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/debian13.yml)
 [![Rocky 8.10](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/rocky8.yml/badge.svg)](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/rocky8.yml)
+[![Rocky 10.2](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/rocky10.yml/badge.svg)](https://github.com/jeonghanlee/ca-gateway-env/actions/workflows/rocky10.yml)
 
 Builds the Experimental Physics and Industrial Control System (EPICS) Channel
 Access (CA) gateway from source with `make`, and installs it as a `systemd`
@@ -17,10 +18,10 @@ The source is the branch `check-client-ip` of a
 
 ## Scope
 
-- Verified platforms: Debian 13 and Rocky Linux 8.10, with EPICS base 7.0.10 and
-  PCAS `e075fd4`. The test runs in containers. The service is also verified on a
-  Rocky Linux 8.10 virtual machine that enforces SELinux.
-- Two networks in both directions are verified on both systems in containers,
+- Verified platforms: Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2, with EPICS
+  base 7.0.10 and PCAS `e075fd4`. The test runs in containers. The service is also
+  verified on a Rocky Linux 8.10 virtual machine that enforces SELinux.
+- Two networks in both directions are verified on these three systems in containers,
   with a PCAS that supports the check of client addresses.
 - `make install` sets no firewall rules and no network settings. The
   [Ansible role](#set-up-a-gateway-host-with-ansible) does. PVAccess gateways are
@@ -40,7 +41,7 @@ The source is the branch `check-client-ip` of a
   | System | Build | Service |
   | --- | --- | --- |
   | Debian 13 | `git`, `make`, `g++`, `perl`, `python3` | `sudo`, `logrotate`, `procps` |
-  | Rocky Linux 8.10 | `git`, `make`, `gcc-c++`, `perl`, `python3`, `diffutils` | `sudo`, `logrotate` |
+  | Rocky Linux 8.10 and 10.2 | `git`, `make`, `gcc-c++`, `perl`, `python3`, `diffutils` | `sudo`, `logrotate` |
 
 ## Build the gateway
 
@@ -457,7 +458,7 @@ them at the end:
 tests/service.bash <os> <tree_path> <base>
 ```
 
-`<os>` is `debian-13` or `rocky-8.10`, and `<tree_path>` must hold
+`<os>` is `debian-13`, `rocky-8.10`, or `rocky-10.2`, and `<tree_path>` must hold
 `1.5.0/<os>/<base>`. Without `<base>`, the test uses 7.0.10, and without
 `<tree_path>` also `~/EPICS-env-distribution`. When the PCAS of the tree does not
 support the check of client addresses, the test of both directions only checks
@@ -482,8 +483,9 @@ collection `community.docker`:
 tests/role.bash <os> <directory> <distribution>
 ```
 
-It takes about 20 minutes, because it stops the gateways for 10 minutes to compare the
-reconnection of clients with and without beacons.
+For this test, `<os>` is `debian-13` or `rocky-8.10`. It takes about 20 minutes, because
+it stops the gateways for 10 minutes to compare the reconnection of clients with and
+without beacons.
 
 ## License
 

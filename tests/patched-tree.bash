@@ -3,7 +3,7 @@
 # Makes an EPICS-env tree whose PCAS supports the check of client addresses. It holds
 # the EPICS base of the distribution 1.5.0 and PCAS with the patch of EPICS-env.
 #
-# Usage: tests/patched-tree.bash debian-13|rocky-8.10 <directory> [<distribution>]
+# Usage: tests/patched-tree.bash debian-13|rocky-8.10|rocky-10.2 <directory> [<distribution>]
 #
 set -euo pipefail
 
@@ -15,7 +15,7 @@ readonly ENV_URL="https://github.com/jeonghanlee/EPICS-env.git" ENV_COMMIT="c43b
 readonly PATCH="patch/pcas-check-client-ip.p0.patch"
 
 if [[ ! -f "${TOP}/tests/Dockerfile.${OS}" || -z "${TARGET}" ]]; then
-    printf "usage: %s debian-13|rocky-8.10 <directory> [<distribution>]\n" "$0" >&2
+    printf "usage: %s debian-13|rocky-8.10|rocky-10.2 <directory> [<distribution>]\n" "$0" >&2
     exit 2
 fi
 source_path="$(readlink -f "${3:-${HOME}/EPICS-env-distribution}")/${SUBTREE}"

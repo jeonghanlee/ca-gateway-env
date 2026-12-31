@@ -3,7 +3,7 @@
 # Installs the gateway service in a disposable container between two container
 # networks and checks access, permissions, and restarts.
 #
-# Usage: tests/service.bash debian-13|rocky-8.10 [<directory that holds <version>/<os>/<base>> [<base>]]
+# Usage: tests/service.bash debian-13|rocky-8.10|rocky-10.2 [<directory that holds <version>/<os>/<base>> [<base>]]
 #
 set -uo pipefail
 
@@ -93,7 +93,7 @@ function beacons {
 function listening { gw "ss -ltnH" | grep -qF "${GW_CLIENT_IP}:$1 "; }
 
 if [[ ! -f "${TOP}/tests/Dockerfile.${OS}" ]]; then
-    printf "usage: %s debian-13|rocky-8.10 [<tree_path> [<base_version>]]\n" "$0" >&2
+    printf "usage: %s debian-13|rocky-8.10|rocky-10.2 [<tree_path> [<base_version>]]\n" "$0" >&2
     exit 2
 fi
 if [[ ! -d "${EPICS_ENV_PATH}${TREE#/opt/epics}/base" ]]; then
