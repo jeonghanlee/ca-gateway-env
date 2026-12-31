@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: Land M4: record the push and the CI runs under Closure Evidence of M4 in `docs/milestone-1ea7468.md` and complete it. Then review the plan of M5 with the owner.
+Next session entry point: Review the plan of M5 in `docs/milestone-1ea7468.md` with the owner. Its new checks need rows in `tests/service-mutations.json`.
 
 ## Milestone
 
@@ -18,7 +18,7 @@ Next session entry point: Land M4: record the push and the CI runs under Closure
 | Host setup | M1 | Install and configure a gateway host with an Ansible role | Milestone | Complete | No | M2, D1, D2 | One run of the role on a fresh Rocky Linux 8.10 or Debian 13 host installs both directions through the make targets and sets the firewall, routes, beacons, and forwarding; the access checks pass, a second run changes no setting, and a missing required value stops the run before any change; [detail](#m1---install-and-configure-a-gateway-host-with-an-ansible-role) |
 | Host setup | M2 | Send beacons to the clients and describe the access rules for IOCs | Milestone | Complete | No | D1 | Every instance sends beacons to the clients on its subnet without a setting, and to the addresses that its `.conf` file names; the README tells which address an IOC with its own access rules must admit, and a test shows both; [detail](#m2---send-beacons-to-the-clients-and-describe-the-access-rules-for-iocs) |
 | Tests | M3 | Name the cause in the checks of refused starts | Milestone | Complete | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
-| Tests | M4 | Replace the fixed waits of the service test | Milestone | In progress | No | | `tests/service.bash` waits for a sign of the target in place of each fixed wait, and a tracked table of mutations proves one check for each kind of wait; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
+| Tests | M4 | Replace the fixed waits of the service test | Milestone | Complete | No | | `tests/service.bash` waits for a sign of the target in place of each fixed wait, and a tracked table of mutations proves one check for each kind of wait; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
 | Host setup | M5 | Run the CA repeater as a service of its own | Milestone | Not started | Yes | D1, D3 | One `caRepeater` service serves both instances: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and the role changes a host with the earlier service to this form; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
 | Tests | M7 | Move the Rocky Linux 10 test to 10.3 | Milestone | Blocked | No | G1 | The service test and its CI job run in a Rocky Linux 10.3 container with a tree for 10.3, and pass with the checks of both directions; [detail](#m7---move-the-rocky-linux-10-test-to-103) |
 | Tests | G1 | A release of EPICS-env-distribution with a tree for Rocky Linux 10.3 | External gate | Open | No | | The owner publishes the release; [detail](#g1---a-release-of-epics-env-distribution-with-a-tree-for-rocky-linux-103) |
@@ -264,7 +264,7 @@ Superseded Plan Artifacts: none
 Origin: 1ea7468 / M4
 Identity History: none
 GitHub Issue: none
-Status: In progress
+Status: Complete
 
 ##### Summary
 
@@ -375,7 +375,8 @@ The last two rows are the mutations that proved the checks of the refused starts
 
 ##### Closure Evidence
 
-- none
+- Commit `383e978` is on `origin/master`, observed 2026-12-31T19:18Z (2026-12-31 11:18 PST) after a fetch.
+- The GitHub Actions runs 53023979100 (Debian 13), 53023978967 (Rocky Linux 8.10), and 53023979114 (Rocky Linux 10.2) of this commit passed with 55 checks each, and no output holds a note of a limit. They use the tree of the distribution, so the checks of both directions ran only in the local test.
 
 #### M5 - Run the CA repeater as a service of its own
 
