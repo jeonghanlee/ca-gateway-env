@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: Review the change of M5, then land it: record the push and the CI runs under Closure Evidence of M5 in `docs/milestone-1ea7468.md`.
+Next session entry point: No milestone is in progress. Decide the priority of M6 in the Backlog of `docs/milestone-1ea7468.md`; M7 waits for G1.
 
 ## Milestone
 
@@ -19,7 +19,7 @@ Next session entry point: Review the change of M5, then land it: record the push
 | Host setup | M2 | Send beacons to the clients and describe the access rules for IOCs | Milestone | Complete | No | D1 | Every instance sends beacons to the clients on its subnet without a setting, and to the addresses that its `.conf` file names; the README tells which address an IOC with its own access rules must admit, and a test shows both; [detail](#m2---send-beacons-to-the-clients-and-describe-the-access-rules-for-iocs) |
 | Tests | M3 | Name the cause in the checks of refused starts | Milestone | Complete | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
 | Tests | M4 | Replace the fixed waits of the service test | Milestone | Complete | No | | `tests/service.bash` waits for a sign of the target in place of each fixed wait, and a tracked table of mutations proves one check for each kind of wait; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
-| Host setup | M5 | Run the CA repeater as a service of its own | Milestone | In progress | No | D1, D3 | One `caRepeater` service serves every instance: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and a host with the earlier service changes to this form through `make install`; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
+| Host setup | M5 | Run the CA repeater as a service of its own | Milestone | Complete | No | D1, D3 | One `caRepeater` service serves every instance: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and a host with the earlier service changes to this form through `make install`; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
 | Tests | M7 | Move the Rocky Linux 10 test to 10.3 | Milestone | Blocked | No | G1 | The service test and its CI job run in a Rocky Linux 10.3 container with a tree for 10.3, and pass with the checks of both directions; [detail](#m7---move-the-rocky-linux-10-test-to-103) |
 | Tests | G1 | A release of EPICS-env-distribution with a tree for Rocky Linux 10.3 | External gate | Open | No | | The owner publishes the release; [detail](#g1---a-release-of-epics-env-distribution-with-a-tree-for-rocky-linux-103) |
 
@@ -383,7 +383,7 @@ The last two rows are the mutations that proved the checks of the refused starts
 Origin: 1ea7468 / M5
 Identity History: none
 GitHub Issue: none
-Status: In progress
+Status: Complete
 
 ##### Summary
 
@@ -517,7 +517,8 @@ A run of `tests/service.bash` takes about 7 minutes with the new section, and th
 
 ##### Closure Evidence
 
-- none
+- Commit `a3ba3a2` is on `origin/master`, observed 2027-01-01T10:08Z (2027-01-01 02:08 PST) after a fetch.
+- The GitHub Actions runs 53123592543 (Debian 13), 53123592495 (Rocky Linux 8.10), and 53123592535 (Rocky Linux 10.2) of this commit passed with 67 checks each, and no output holds a note of a limit. They use the tree of the distribution, so the checks of both directions ran only in the local test.
 
 #### M7 - Move the Rocky Linux 10 test to 10.3
 
