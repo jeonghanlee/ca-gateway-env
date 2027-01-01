@@ -1,0 +1,9 @@
+[Unit]
+Description=Simulated IOC %i
+Requires=gwsim-net.service
+After=gwsim-net.service
+[Service]
+ExecStart=/usr/bin/nsenter --net=/run/netns/%i @BASE@/bin/linux-x86_64/softIoc -S -d /opt/sim/%i.db
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Simulated networks
+After=network.target
+Before=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /opt/sim/net.bash
+[Install]
+WantedBy=multi-user.target

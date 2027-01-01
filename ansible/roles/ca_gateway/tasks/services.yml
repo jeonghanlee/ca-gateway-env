@@ -8,6 +8,33 @@
     state: directory
     mode: "0755"
 
+- name: Read the unit and the helper of the repeater
+  ansible.builtin.shell:
+    cmd: "{{ ca_gateway_repeater_command }}"
+  register: ca_gateway_repeater_wanted
+  changed_when: false
+
+- name: Read the record of the last start of the repeater
+  ansible.builtin.command:
+    argv: [cat, "{{ ca_gateway_state_dir }}/repeater.start"]
+  register: ca_gateway_repeater_started
+  changed_when: false
+  failed_when: false
+
+# Before the instances start, so that they find the repeater. A repeater that takes the port
+# restarts the instances that run.
+- name: Start the repeater, and restart it after a change
+  ansible.builtin.systemd_service:
+    name: ca-repeater.service
+    state: "{{ 'started' if ca_gateway_repeater_wanted.stdout == ca_gateway_repeater_started.stdout else 'restarted' }}"
+    daemon_reload: true
+
+- name: Record the state of the repeater
+  ansible.builtin.copy:
+    dest: "{{ ca_gateway_state_dir }}/repeater.start"
+    content: "{{ ca_gateway_repeater_wanted.stdout }}\n"
+    mode: "0644"
+
 - name: Read the program and the files of each instance
   ansible.builtin.shell:
     cmd: "{{ ca_gateway_start_command }}"

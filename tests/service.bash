@@ -115,9 +115,10 @@ function reloaded {
 function restarts { gw "systemctl show --property=NRestarts --value $1"; }
 
 # Waits until systemd restarted a unit and it runs, or until the unit failed.
-# Arguments: unit, restarts before
+# Arguments: unit, restarts before, limit in seconds
 function restarted {
-    local unit="$1" before="$2" end=$((SECONDS + LIMIT)) count active state
+    local unit="$1" before="$2" limit="${3:-${LIMIT}}" end count active state
+    end=$((SECONDS + limit))
     while true; do
         read -r count active state <<< "$(gw "systemctl show --property=NRestarts --value ${unit}; systemctl is-active ${unit}; systemctl show --property=SubState --value ${unit}" | xargs)"
         if [[ "${active}" == failed || "${active}" == inactive ]]; then
@@ -127,7 +128,7 @@ function restarted {
             return 0
         fi
         if ((SECONDS >= end)); then
-            printf " (no restart in %s s)" "${LIMIT}"
+            printf " (no restart in %s s)" "${limit}"
             return 0
         fi
         sleep 0.2
@@ -144,6 +145,183 @@ function ended {
         fi
         sleep 0.2
     done
+}
+
+# One repeater serves the instances link and second. An instance registers there once, about
+# 10 s after a client asked it for its first PV.
+readonly REPEATER="ca-repeater.service"
+readonly SECOND="ca-gateway@second.service"
+readonly BOTH="${UNIT} ${SECOND}"
+# The repeater starts again 30 s after its end, so a wait for it is longer than LIMIT.
+readonly REPEATER_LIMIT=60
+
+function main_pid { gw "systemctl show --property=MainPID --value $1"; }
+function pids { printf "%s %s" "$(main_pid "${UNIT}")" "$(main_pid "${SECOND}")"; }
+function units { gw "systemctl is-active ${BOTH} ${REPEATER}" | xargs; }
+
+# Prints which service holds UDP port 5065: repeater, link, second, other, or none.
+function holder {
+    local pid name
+    pid="$(gw "ss -ulnpH 'sport = :5065'" | grep -o 'pid=[0-9]*' | head -n 1)"
+    pid="${pid#pid=}"
+    if [[ -z "${pid}" ]]; then
+        printf none
+        return 0
+    fi
+    for name in ca-repeater ca-gateway@link ca-gateway@second other; do
+        if [[ "${pid}" == "$(main_pid "${name}.service")" ]]; then
+            name="${name#ca-}"
+            printf "%s" "${name#gateway@}"
+            return 0
+        fi
+    done
+    printf unknown
+}
+# Resets the count of starts, which the checks would use up: systemd gives a unit up after
+# 10 starts in 120 seconds. Each check of the repeater calls it while it makes its state.
+function fresh { gw "systemctl reset-failed ${BOTH}" >/dev/null; }
+# What explains a failed check of the repeater
+function state { printf "; holder=%s units=%s" "$(holder)" "$(units)"; }
+
+# Asks an instance for a PV, which starts its client side: link or second
+function ask {
+    local port=5064
+    [[ "$1" == link ]] || port=5074
+    ca "${CLIENT}" "${GW_CLIENT_IP}" "${port}" caget -t -w 5 GWT:READ >/dev/null
+}
+
+# Sends one beacon to the repeater, and prints the instances that it reaches.
+function reached {
+    local ports port pid name names=""
+    ports="$(gw "perl /src/tests/repeater.pl beacon")"
+    for name in link second; do
+        pid="$(main_pid "ca-gateway@${name}.service")"
+        for port in ${ports}; do
+            if gw "ss -uanpH 'sport = :${port}'" | grep -q "pid=${pid},"; then
+                names="${names:+${names} }${name}"
+                break
+            fi
+        done
+    done
+    printf "%s" "${names:-none}"
+}
+
+# Asks both instances for a PV, waits until the repeater confirmed a registration of each
+# instance that is named, and prints the instances that a beacon reaches. Name the instances
+# that the step started anew, because an instance registers only once.
+# Arguments: instances..., with the order of the requests in ASK_ORDER
+function registered {
+    local -A waiting=()
+    local name port ready end left note=""
+    for name in "$@"; do
+        waiting[${name}]="$(main_pid "ca-gateway@${name}.service")"
+    done
+    exec 5< <(docker exec "${GW}" perl /src/tests/repeater.pl listen "${LIMIT}")
+    if ! read -r -t "${LIMIT}" -u 5 ready || [[ "${ready}" != ready ]]; then
+        note=" (no ready in ${LIMIT} s)"
+    fi
+    for name in ${ASK_ORDER:-link second}; do
+        ask "${name}"
+    done
+    end=$((SECONDS + LIMIT))
+    while [[ ${#waiting[@]} -gt 0 ]]; do
+        left=$((end - SECONDS))
+        if ((left <= 0)) || ! read -r -t "${left}" -u 5 port; then
+            note=" (no confirmation in ${LIMIT} s)"
+            break
+        fi
+        for name in "${!waiting[@]}"; do
+            if gw "ss -uanpH 'sport = :${port}'" | grep -q "pid=${waiting[${name}]},"; then
+                unset "waiting[${name}]"
+            fi
+        done
+    done
+    exec 5<&-
+    printf "%s%s" "$(reached)" "${note}"
+}
+
+# Waits until both instances run with other processes than before: processes before [limit]
+function renewed {
+    local limit="${2:-${LIMIT}}" end first second new_first new_second
+    end=$((SECONDS + limit))
+    read -r first second <<< "$1"
+    while true; do
+        read -r new_first new_second <<< "$(pids)"
+        if [[ "${new_first}" != 0 && "${new_second}" != 0 && "${new_first}" != "${first}" && "${new_second}" != "${second}" ]]; then
+            printf renewed
+            return 0
+        fi
+        if ((SECONDS >= end)); then
+            printf "kept (no new processes in %s s)" "${limit}"
+            return 0
+        fi
+        sleep 0.5
+    done
+}
+
+# Waits until systemd has no job left.
+function idle {
+    local end=$((SECONDS + LIMIT))
+    until [[ -z "$(gw "systemctl list-jobs --no-legend | grep -v '^No jobs'")" ]]; do
+        if ((SECONDS >= end)); then
+            printf " (jobs left after %s s)" "${LIMIT}"
+            return 0
+        fi
+        sleep 0.2
+    done
+}
+# Waits until systemd has no job left and both instances listen.
+function settled {
+    idle
+    wait_for listening 5064 || printf " (link does not listen)"
+    wait_for listening 5074 || printf " (second does not listen)"
+}
+
+# Waits until a service holds port 5065, and for the repeater also until its start ended:
+# holder name
+function holds {
+    local end=$((SECONDS + REPEATER_LIMIT))
+    until [[ "$(holder)" == "$1" ]] && { [[ "$1" != repeater ]] || gw "systemctl is-active -q ${REPEATER}"; }; do
+        if ((SECONDS >= end)); then
+            printf " (%s does not hold the port in %s s)" "$1" "${REPEATER_LIMIT}"
+            return 0
+        fi
+        sleep 0.5
+    done
+}
+
+# Waits until the number of restarts of a unit grew: unit, restarts before
+function attempted {
+    local end=$((SECONDS + REPEATER_LIMIT))
+    until [[ "$(restarts "$1")" -gt "$2" ]]; do
+        if ((SECONDS >= end)); then
+            printf "none (no restart in %s s)" "${REPEATER_LIMIT}"
+            return 0
+        fi
+        sleep 0.5
+    done
+    printf grew
+}
+
+# Puts the service of before the repeater in place, installs the present one over it, and
+# restarts the instances. Prints the holder of the port before the installation and the
+# instances that a beacon reaches after it: first and second instance to restart
+function upgrade {
+    local before note name
+    fresh
+    gw "systemctl stop ${BOTH} ${REPEATER}; rm -f /etc/systemd/system/${REPEATER}
+        sed -e 's|@INSTALL_LOCATION@|/opt/ca-gateway|g' -e 's|@CONF_DIR@|/etc/ca-gateway|g' -e 's|@LOG_DIR@|/var/log/ca-gateway|g' \
+            -e 's|@GATEWAY_USER@|gateway-srv|g' -e 's|@GATEWAY_GROUP@|gateway|g' /src/tests/unit-before-repeater/ca-gateway@.service.in > /etc/systemd/system/ca-gateway@.service
+        systemctl daemon-reload; systemctl start ${BOTH}" >/dev/null
+    note="$(settled)"
+    registered link second >/dev/null
+    before="$(holder)"
+    gw "make -C /root/env install" >/dev/null 2>&1 || note="${note} (install failed)"
+    for name in "$1" "$2"; do
+        gw "systemctl restart ca-gateway@${name}.service" >/dev/null
+    done
+    note="${note}$(holds repeater)$(settled)"
+    printf "%s %s%s" "${before}" "$(registered link second)" "${note}"
 }
 
 # Starts an IOC with its own access rules: access security file
@@ -199,6 +377,14 @@ docker run -d --name "${IOC}" --network "${NET_IOC}" --ip "${IOC_IP}" "${mounts[
     "${TREE}/base/bin/linux-x86_64/softIoc" -S -d /src/tests/test.db >/dev/null || exit 2
 docker run -d --name "${CLIENT}" --network "${NET_CLIENT}" --ip "${CLIENT_IP}" "${mounts[@]}" "${IMAGE}" sleep infinity >/dev/null || exit 2
 wait_for gw "systemctl is-system-running | grep -E 'running|degraded'"
+
+missing="$(gw "for p in ss systemd-run perl; do command -v \$p >/dev/null || printf '%s ' \$p; done
+    test -x ${TREE}/base/bin/linux-x86_64/caRepeater || printf 'caRepeater '
+    perl /src/tests/repeater.pl listen 1 >/dev/null || printf 'tests/repeater.pl'")"
+if [[ -n "${missing}" ]]; then
+    printf "error: missing in the gateway container: %s\n" "${missing}" >&2
+    exit 2
+fi
 
 printf "%s\n" "== Build and install"
 gw "mkdir /root/env && cd /src && cp -r LICENSE Makefile bin configure site-template /root/env/" >/dev/null
@@ -378,11 +564,90 @@ fi
 gw "systemctl stop ${TWO_WAY}; systemctl start ${UNIT}" >/dev/null
 wait_for listening 5064
 
+printf "%s\n" "== One repeater for the gateways"
+gw "cd /etc/ca-gateway && for x in conf pvlist access; do cp link.\$x second.\$x; done; sed -i 's/5064/5074/' second.conf" >/dev/null
+
+fresh
+gw "systemctl restart ${UNIT} && systemctl start ${SECOND}" >/dev/null
+note="$(settled)"
+check "both instances register at the repeater service" '^link second ; holder=repeater ' "$(registered link second)${note} $(state)"
+
+fresh
+gw "systemctl restart ${BOTH}" >/dev/null
+note="$(settled)$(registered link second)"
+running="$(pids)"
+check "no gateway leaves a defunct process" '^0 link second ;' "$(gw "ps -o stat= --ppid ${running// /,} | grep -c '^Z'") ${note} $(state)"
+
+fresh
+gw "systemctl stop ${BOTH}; systemctl start ${BOTH}" >/dev/null
+note="$(settled)$(registered link second)"
+gw "systemctl restart ${UNIT}" >/dev/null
+wait_for listening 5064
+check "a restart of one instance leaves the other registered" '^link second second ;' "${note} $(reached) $(state)"
+
+fresh
+gw "systemctl restart ${UNIT}" >/dev/null
+note="$(settled)"
+check "a restarted instance registers again" '^link second ;' "$(registered link)${note} $(state)"
+
+fresh
+before="$(pids)"
+gw "systemctl stop ${REPEATER}" >/dev/null
+check "the instances run on while the repeater is stopped" '^same ; holder=[a-z]+ units=active active inactive$' "$([[ "$(pids)" == "${before}" ]] && printf same || printf other) $(state)"
+
+fresh
+gw "systemctl stop ${REPEATER}" >/dev/null
+before="$(pids)"
+gw "systemctl start ${REPEATER}" >/dev/null
+note="$(renewed "${before}")$(settled)"
+check "a start of the repeater restarts and registers the instances" '^renewed link second ;' "${note} $(registered link second) $(state)"
+
+fresh
+before="$(pids)"
+count="$(restarts "${REPEATER}")"
+gw "systemctl kill -s KILL ${REPEATER}" >/dev/null
+note="$(restarted "${REPEATER}" "${count}" "${REPEATER_LIMIT}")"
+note="$(renewed "${before}" "${REPEATER_LIMIT}")${note}$(settled)"
+check "the repeater returns after its end, and the instances register again" '^renewed link second ;' "${note} $(registered link second) $(state)"
+
+fresh
+other="systemd-run --quiet --unit=other --uid=gateway-srv ${TREE}/base/bin/linux-x86_64/caRepeater"
+gw "systemctl stop ${REPEATER}; ${other}" >/dev/null
+note="$(holds other)"
+before="$(pids)"
+gw "systemctl start ${REPEATER}" >/dev/null
+count="$(restarts "${REPEATER}")"
+note="$(attempted "${REPEATER}" "${count}")${note}"
+check "the repeater leaves the instances while another program holds the port" '^grew same ; holder=other units=active active ' "${note} $([[ "$(pids)" == "${before}" ]] && printf same || printf other) $(state)"
+
+fresh
+gw "systemctl stop ${REPEATER}; systemctl is-active -q other || ${other}" >/dev/null
+note="$(holds other)"
+gw "systemctl start ${REPEATER}" >/dev/null
+before="$(pids)"
+gw "systemctl stop other" >/dev/null
+note="${note}$(holds repeater)"
+note="$(renewed "${before}" "${REPEATER_LIMIT}")${note}$(settled)"
+check "the repeater takes the port when the other program ends" '^renewed link second ;' "${note} $(registered link second) $(state)"
+
+fresh
+gw "systemctl start ${BOTH} ${REPEATER}" >/dev/null
+note="$(settled)"
+gw "systemctl stop ${BOTH}" >/dev/null
+note="${note}$(idle)"
+check "the repeater runs on after the instances stopped" '^active ;' "$(gw "systemctl is-active ${REPEATER}")${note} $(state)"
+
+check "an installation over the earlier service registers both instances, holder restarted first" '^link link second ; holder=repeater ' "$(upgrade link second) $(state)"
+check "an installation over the earlier service registers both instances, holder restarted last" '^link link second ; holder=repeater ' "$(upgrade second link) $(state)"
+
+gw "systemctl stop ${SECOND}; rm /etc/ca-gateway/second.*; systemctl start ${UNIT}" >/dev/null
+wait_for listening 5064
+
 printf "%s\n" "== Removal"
 check "uninstall refuses while an instance runs" 'stop and disable' "$(gw "make -C /root/env uninstall")"
 check "operator stops and disables" 'exit=0$' "$(as gwoper "sudo -n systemctl stop ${UNIT} && sudo -n systemctl disable ${UNIT}")"
 check "stopped, not failed" '^inactive$' "$(gw "systemctl is-active ${UNIT}")"
-check "uninstall keeps configuration and logs" 'Removed.*kept$' "$(gw "make -C /root/env uninstall && test ! -e /opt/ca-gateway -a -s /etc/ca-gateway/link.conf -a -s /var/log/ca-gateway/link.log && printf kept")"
+check "uninstall keeps configuration and logs" 'Removed.*kept$' "$(gw "make -C /root/env uninstall && test ! -e /opt/ca-gateway -a ! -e /etc/systemd/system/ca-repeater.service -a -s /etc/ca-gateway/link.conf -a -s /var/log/ca-gateway/link.log && printf kept")"
 
 printf "%s\n" "checks: ${total}, failures: ${fails}"
 [[ ${fails} -eq 0 ]]

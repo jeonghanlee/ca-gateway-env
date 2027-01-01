@@ -26,12 +26,16 @@ ca_gateway_start_command: >-
   {{ ca_gateway_conf_dir }}/{{ item.name }}.conf {{ ca_gateway_conf_dir }}/{{ item.name }}.pvlist {{ ca_gateway_conf_dir }}/{{ item.name }}.access
   && stat -c '%n %.Y'
   {{ ca_gateway_conf_dir }}/{{ item.name }}.conf {{ ca_gateway_conf_dir }}/{{ item.name }}.pvlist {{ ca_gateway_conf_dir }}/{{ item.name }}.access
+# State of the unit of the repeater and of the programs it runs. A change restarts it, and
+# it then restarts the instances.
+ca_gateway_repeater_command: >-
+  sha256sum /etc/systemd/system/ca-repeater.service /opt/ca-gateway/bin/repeater-registered
 ca_gateway_routes_unit: /etc/systemd/system/ca-gateway-routes.service
 ca_gateway_sysctl_file: /etc/sysctl.d/90-ca-gateway.conf
 # A line that sets the forwarding, up to its value.
 ca_gateway_forward_key: '^[[:space:]]*-?net[./]ipv4[./](ip_forward|conf[./](all|[*])[./]forwarding)[[:space:]]*=[[:space:]]*'
 # Program and files that make install writes.
-ca_gateway_installed: [/opt/ca-gateway, /etc/systemd/system/ca-gateway@.service, /etc/sudoers.d/10-ca-gateway, /etc/logrotate.d/ca-gateway]
+ca_gateway_installed: [/opt/ca-gateway, /etc/systemd/system/ca-gateway@.service, /etc/systemd/system/ca-repeater.service, /etc/sudoers.d/10-ca-gateway, /etc/logrotate.d/ca-gateway]
 
 ca_gateway_os_version: >-
   {{ ansible_facts.distribution_version if ansible_facts.distribution == 'Rocky' else ansible_facts.distribution_major_version }}

@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: Review the plan of M5 in `docs/milestone-1ea7468.md` with the owner. Its new checks need rows in `tests/service-mutations.json`.
+Next session entry point: Review the change of M5, then land it: record the push and the CI runs under Closure Evidence of M5 in `docs/milestone-1ea7468.md`.
 
 ## Milestone
 
@@ -19,7 +19,7 @@ Next session entry point: Review the plan of M5 in `docs/milestone-1ea7468.md` w
 | Host setup | M2 | Send beacons to the clients and describe the access rules for IOCs | Milestone | Complete | No | D1 | Every instance sends beacons to the clients on its subnet without a setting, and to the addresses that its `.conf` file names; the README tells which address an IOC with its own access rules must admit, and a test shows both; [detail](#m2---send-beacons-to-the-clients-and-describe-the-access-rules-for-iocs) |
 | Tests | M3 | Name the cause in the checks of refused starts | Milestone | Complete | No | | Each refused start of `tests/service.bash` fails its check when it is refused for another reason; [detail](#m3---name-the-cause-in-the-checks-of-refused-starts) |
 | Tests | M4 | Replace the fixed waits of the service test | Milestone | Complete | No | | `tests/service.bash` waits for a sign of the target in place of each fixed wait, and a tracked table of mutations proves one check for each kind of wait; [detail](#m4---replace-the-fixed-waits-of-the-service-test) |
-| Host setup | M5 | Run the CA repeater as a service of its own | Milestone | Not started | Yes | D1, D3 | One `caRepeater` service serves both instances: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and the role changes a host with the earlier service to this form; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
+| Host setup | M5 | Run the CA repeater as a service of its own | Milestone | In progress | No | D1, D3 | One `caRepeater` service serves every instance: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and a host with the earlier service changes to this form through `make install`; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
 | Tests | M7 | Move the Rocky Linux 10 test to 10.3 | Milestone | Blocked | No | G1 | The service test and its CI job run in a Rocky Linux 10.3 container with a tree for 10.3, and pass with the checks of both directions; [detail](#m7---move-the-rocky-linux-10-test-to-103) |
 | Tests | G1 | A release of EPICS-env-distribution with a tree for Rocky Linux 10.3 | External gate | Open | No | | The owner publishes the release; [detail](#g1---a-release-of-epics-env-distribution-with-a-tree-for-rocky-linux-103) |
 
@@ -383,7 +383,7 @@ The last two rows are the mutations that proved the checks of the refused starts
 Origin: 1ea7468 / M5
 Identity History: none
 GitHub Issue: none
-Status: Not started
+Status: In progress
 
 ##### Summary
 
@@ -394,54 +394,126 @@ The CA client library of a gateway needs one CA repeater on the host. It receive
 
 ##### Scope
 
-A service `ca-repeater.service` that both instances use: its unit, installation, check, and removal; the role; `README.md`; and checks in `tests/service.bash` and `tests/role.bash`.
+- A service `ca-repeater.service` that every instance uses: its unit and its helper in `site-template/`, and their installation, check, and removal in `bin/setup-service.bash` and `configure/RULES_INSTALL`.
+- The role `ansible/roles/ca_gateway`.
+- `README.md`.
+- Checks in `tests/service.bash` and `tests/role.bash`, a program `tests/repeater.pl`, the unit before this change as a fixture, rows in `tests/service-mutations.json`, and the files that `tests/mutate.pl` copies.
+- The test on a virtual machine, which moves from `work/` to `tests/vm.bash` and `tests/vm/`.
 
-Out of scope: a repeater that another program of the host started, and the CA library.
+Out of scope: the CA library, and the setup of a host on which another program runs a repeater. The service only waits for the port there.
 
 ##### Completion Criteria
 
-- After a restart of one instance, a beacon still reaches the other instance, and reaches the restarted one again.
-- No gateway has a defunct child process.
-- The repeater runs on after both instances stopped, and the instances run on after an administrator stopped the repeater.
-- After the repeater ended by itself or an administrator started it again, a beacon reaches both instances without a further step.
-- On a host with the earlier service, `make install` and a restart of each instance, in either order, leave both registered at the new service. One run of the role does the same, and a second run changes nothing.
-- `README.md` tells how to stop the repeater, that a start of the repeater also restarts the running instances, and that the firewall of the gateway host must admit UDP to port 5065 from the IOCs.
+1. After a restart of one instance, a beacon still reaches the other instance, and reaches the restarted one again.
+2. No gateway has a defunct child process.
+3. The repeater runs on after the instances stopped, and the instances run on after an administrator stopped the repeater.
+4. After the repeater ended by itself or an administrator started it again, a beacon reaches every instance without a further step.
+5. While another program holds the port, the service restarts no instance. It takes the port when that program ends.
+6. On a host with the earlier service, `make install` and a restart of each instance, in either order, leave every instance registered at the new service.
+7. One run of the role leaves both instances registered at the service, and a second run changes nothing.
+8. The service runs on a Rocky Linux 8.10 host that enforces SELinux, without a denial.
+9. `README.md` tells what the repeater does, how to stop it, that a start of the repeater restarts the running instances, that only root manages it, that the firewall must admit UDP to port 5065 from the IOCs, and how to run the test on a virtual machine.
 
 ##### Dependencies And Decisions
 
 - D1: the scope of this repository.
 - D3: the form of the service.
 - Priority decided 2026-12-31 (2026-12-30 PST): M3, M4, and M5 are done in this order. The order is no dependency.
+- Decided 2026-12-31: the service is verified again on a Rocky Linux 8.10 virtual machine that enforces SELinux, because containers cannot show a denial, and the script of this test is tracked. The role test runs once on Debian 13 and once on Rocky Linux 8.10. The change from the earlier service is tested through `make install` in the service test, not through an earlier version of the role. Six mutations intend 8 of the 12 new checks; no row intends the checks 4, 9, 11, and 12.
 - Observed 2026-12-31T01:47Z (2026-12-30 17:47 PST) in a private network namespace on Debian 13 with EPICS base 7.0.10 and two gateways of the pinned source. Without a repeater service a beacon reached both; after the gateway that held port 5065 was restarted it reached this one only. With `caRepeater` as a separate process it reached the other gateway in every step. After `caRepeater` itself was started again it reached neither. A second `caRepeater` ends with status 0 while the port is in use.
 - Observed 2026-12-31T02:46Z (2026-12-30 18:46 PST) in a container with Debian 13 and `systemd`, with the installed service and a trial form of the units of the plan. A beacon reached both instances after each of these steps: the change from the earlier units with a restart of the instances in either order, a restart of one instance, a stop and a start of the repeater, its end by `SIGKILL`, and a restart of the container. The instances ran on while the repeater was stopped, and it ran on while they were stopped. No defunct process was left. Rocky Linux 8.10 was not tried.
+- Observed 2026-12-31T19:31Z to 19:42Z (2026-12-31 11:31 to 11:42 PST) with a probe that judges nothing, in the containers of the test on Debian 13 (`systemd` 257), Rocky Linux 8.10 (`systemd` 239), and Rocky Linux 10.2 (`systemd` 257), with a trial form of the unit. The three systems gave the same results:
+  1. `systemd-analyze verify` accepts the unit. Its step after the start runs as root through the prefix `+`, and `systemctl --no-block try-restart 'ca-gateway@*.service'` restarts the running instances once.
+  2. The service account runs `caRepeater` from its place in the tree.
+  3. The holder of the port can be read without `ss`: `/proc/net/udp` names the socket of port 5065, and `/proc/<pid>/fd` shows whether the repeater owns it. Both ways named the same process.
+  4. A beacon reaches an instance 11 s to 14 s after a client asked it for its first PV.
+  5. At the first start and at a boot each instance starts once.
+  6. While another program holds the port, the instances keep their processes, and the service tries again.
+- Observed 2026-12-31T22:59Z to 23:15Z (2026-12-31 14:59 to 15:15 PST) with further probes on the same three systems, with a delay of 5 s between the starts of the unit. The three systems gave the same results:
+  1. **Earlier service.** A gateway holds the port, and one defunct process stays. After the new units were installed and each instance was restarted, in either order, the unit holds the port, a beacon reaches both instances, and no defunct process is left.
+  2. **Registration.** An instance registers only after a client asked it for a PV; a restarted instance that nobody asked got no beacon in 40 s. The repeater confirms each registration with a message to the socket of the instance, 10 s and 11 s after the requests, from a port of its own for each client. One beacon sent right after the confirmations reached both instances.
+  3. **End of the repeater.** After `SIGKILL` the unit and both instances ran again after 5 s. The first reading on Rocky Linux 10.2 was void, because the probe tested the process numbers with a wrong pattern; it was repeated.
+  4. **Port held by another program.** The unit tried twice in 14 s and the instances kept their processes. It held the port 2 s after the other program ended.
+  5. The helper reads the holder of the port with `readlink` alone.
+- Observed 2026-12-31T23:35Z to 23:39Z (2026-12-31 15:35 to 15:39 PST) on the same three systems with the service before this change. The instance that was asked for a PV first held the port, in both orders, and the repeater in it confirmed both registrations. One beacon reached both instances. After a restart of the holder, one beacon reached neither instance.
+- Observed 2026-12-31T23:44Z to 2027-01-01T00:12Z (2026-12-31 15:44 to 16:12 PST) in the rehearsals of the new section, with three corrections of the check design. The checks restart the instances often enough to reach the limit of 10 starts in 120 s, so each check now resets this count while it makes its state. Check 8 passed while one instance had failed, so it now requires that both instances are active. Check 10 waits until `systemd` has no job left, because a unit with `StopWhenUnneeded` stops after the command that stops the instances returned. With these corrections the test passed on Debian 13 and Rocky Linux 8.10 with 67 checks each.
 
 ##### Implementation Plan
 
-Plan Status: draft
-Plan Acceptance: none
-Implementation Authorization: none
+Plan Status: accepted
+Plan Acceptance: 2026-12-31
+Implementation Authorization: 2026-12-31
 Superseded Plan Artifacts: none
 
-1. `site-template/ca-repeater.service.in`: runs `caRepeater` of the EPICS base that the gateway was built with, from its place in the tree because it finds its libraries from there, as the service account and with the protection settings of the gateway unit. `Restart=always` with a delay of 30 s lets it take the port over when another program gives it up. After each start a step of the unit (`ExecStartPost`) waits until this process holds the port, and then requests a restart of the instances that run. It requests none when the process ends without the port. This step runs as root, because the service account cannot restart a unit. It does not wait for the restart (`systemctl --no-block`): the instances start after the repeater, so both would wait for each other until the start of the repeater times out; closed by T1.
-2. `site-template/ca-gateway@.service.in`: `Wants=` and `After=ca-repeater.service`; closed by T1.
-3. `configure/RULES_INSTALL` and `bin/setup-service.bash`: install, check, and remove the unit. The installation stops when the service account cannot run the program. The removal stops the service first; closed by T1.
-4. `ansible/roles/ca_gateway`: the unit belongs to the installed files and to the start record of each instance. When it changed or does not run, the role stops both instances, starts the repeater, and starts both; closed by T2.
-5. `README.md`: the behavior, the commands, and the firewall port of the completion criteria; closed by T1.
-6. `tests/service.bash` and `tests/role.bash`: the checks of the Test Plan; closed by T1 and T2.
+1. `site-template/ca-repeater.service.in`: runs `caRepeater` of the EPICS base that the gateway was built with, from its place in the tree because it finds its libraries from there, as the service account and with the protection settings of the gateway unit. `Restart=always` with a delay of 30 s lets it take the port when another program gives it up. The delay is longer than that of the gateway unit, because each start that takes the port restarts the instances, and `systemd` gives up a unit after 10 starts within 120 s. The unit has no `[Install]` section: the instances start it; closed by T2.
+2. `site-template/repeater-registered`, installed beside the start script: the step after the start (`ExecStartPost`) of the unit. It waits until the new process holds the port, and then requests a restart of the instances that run. It requests none when the process ends without the port. It uses only `bash`, `readlink`, and `systemctl`, so the packages of `README.md` stay as they are. It runs as root, because the service account cannot restart a unit. It does not wait for the restart (`systemctl --no-block`): the instances start after the repeater, so both would wait for each other until the start of the repeater times out; closed by T2 and T3.
+3. `site-template/ca-gateway@.service.in`: `Wants=` and `After=ca-repeater.service`; closed by T1 to T3.
+4. `configure/RULES_INSTALL` and `bin/setup-service.bash`: `make install` passes the path of `caRepeater`. The script installs and checks the unit and the helper, and stops when the service account cannot run `caRepeater`. The removal stops the service and removes both; closed by T2.
+5. `ansible/roles/ca_gateway`: the unit and the helper belong to the installed files. The role restarts the repeater when one of them changed, and the instances follow by themselves. Its last check requires that the service runs; closed by T4.
+6. `README.md`: a point on the repeater under Behavior to know, the service in the table of permissions, UDP port 5065 in the firewall commands of the manual setup, the verified systems, and the test on a virtual machine; closed by T2 and T5.
+7. `tests/repeater.pl`: reports each registration that the repeater confirms, and sends one beacon and prints the local ports that it reaches. `tests/service.bash` gets a helper `registered` and a section with the checks of the check design table. `tests/unit-before-repeater/` keeps the gateway unit before this change for the two checks of the installation; closed by T1 to T3.
+8. `tests/service.bash`: before its first check it tests what the new checks need in the containers: `perl` that starts `tests/repeater.pl`, `ss`, `systemd-run`, and `caRepeater` in the tree. When one is missing it names it and ends with the status of a failed setup; closed by T2.
+9. `tests/role.bash`: after the first run, the unit holds the port, a beacon reaches both instances, and no defunct process is left; closed by T4.
+10. `tests/service-mutations.json`: the six rows of the table below, each with the checks that fail as a consequence, derived from the change before the series. `tests/mutate.pl` copies the tracked files and also the files that are neither tracked nor ignored (`git ls-files --cached --others --exclude-standard`), because the new files of this work are untracked until their commit; closed by T3.
+11. `tests/vm.bash` and `tests/vm/`: the test of the role on a virtual machine, with the checks of the unit and of the registration added. Its paths come from its own place and from arguments. Before its first check it tests that the host is reached, that SELinux enforces, and that the tree and the programs it starts exist, and ends with the status of a failed setup when one is missing; closed by T5.
+
+###### Check design
+
+The checks use the instance `link` and a second instance without `-check_client_ip`, so they run with both trees. Each check makes its own state: it does not rest on the step of the check before it.
+
+An instance registers once: an instance that was asked for a PV before gets no further confirmation. The helper `registered` therefore takes the instances that the step of the check started anew. It starts to listen for confirmations, asks each instance for a PV, waits until a confirmation went to a socket of each new instance, up to the limit of 30 s, then sends one beacon and prints the instances that it reached. The confirmation is the sign that the registration ended; the beacon decides the result. Waits for the unit of the repeater have a limit of 60 s, twice its delay. A check that fails also prints the holder of port 5065 and the state of the three units.
+
+| No | Check | Criterion | State that the check makes, and its step | Sign that the step ended | Expected value |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `both instances register at the repeater service` | 1 | Restarts `link` and starts the second instance | `registered` for both | Both instances, and the process of the unit holds the port |
+| 2 | `no gateway leaves a defunct process` | 2 | Restarts both instances, so that each gateway starts its client side in this check | `registered` for both | Both instances registered, and no defunct process |
+| 3 | `a restart of one instance leaves the other registered` | 1 | Stops and starts both instances, asks `link` first so that it would hold the port without the service, then the second, and restarts `link` | `registered` for both, then `link` runs with another process | One beacon, sent at once, reaches the second instance |
+| 4 | `a restarted instance registers again` | 1 | Restarts `link` | `registered` for `link` | Both instances |
+| 5 | `the instances run on while the repeater is stopped` | 3 | Stops the unit | The unit is inactive | Both instances keep their processes |
+| 6 | `a start of the repeater restarts and registers the instances` | 4 | Stops the unit, then starts it | `changed` on the processes, then `registered` for both | Other processes, and both instances |
+| 7 | `the repeater returns after its end, and the instances register again` | 4 | `SIGKILL` to the unit | `restarted` on the unit, `changed` on the processes, then `registered` for both | Both instances |
+| 8 | `the repeater leaves the instances while another program holds the port` | 5 | Stops the unit, starts another `caRepeater`, confirms that it holds the port, then starts the unit | `NRestarts` of the unit grew after this start | Both instances are active and keep their processes, and the other program holds the port |
+| 9 | `the repeater takes the port when the other program ends` | 5 | Makes the state of check 8, then stops the other program | The process of the unit holds the port, `changed` on the processes of the instances, then `registered` for both | Both instances |
+| 10 | `the repeater runs on after the instances stopped` | 3 | Starts both instances and the unit, then stops both instances | `systemd` has no job left | The unit is active |
+| 11 | `an installation over the earlier service registers both instances`, the holder of the port restarted first | 6 | Installs the earlier unit, removes the unit of the repeater, starts both, and confirms that a gateway holds the port. Then `make install` and a restart of each instance | `registered` for both | Both instances, and the process of the unit holds the port |
+| 12 | The same, the holder of the port restarted last | 6 | As check 11, in the other order | `registered` | Both instances, and the process of the unit holds the port |
+
+###### Mutations
+
+Each row changes one file of the product, so it shows that a check finds this defect. A row must also install and start: a change that the installation refuses proves nothing. When a prediction is wrong, it is kept beside the corrected one, and the row runs again unchanged.
+
+| ID | Change | Intended checks | Reason |
+| --- | --- | --- | --- |
+| `instances-not-restarted` | The helper requests no restart | 6 | The processes stay: the note of the limit |
+| `repeater-not-restarted` | The unit loses `Restart=always` | 7 | The unit stays ended: the note of the limit |
+| `repeater-not-wanted` | The gateway unit loses `Wants=` and `After=` | 1, 2, and 3 | A gateway holds the port, a defunct process stays, and the other instance gets no beacon |
+| `repeater-required` | `Wants=` becomes `Requires=` | 5 | The instances stop with the unit |
+| `port-not-read` | The helper requests the restart without reading the port | 8 | The instances get other processes |
+| `repeater-stops-unneeded` | The unit gets `StopWhenUnneeded=yes` | 10 | The unit is inactive |
+
+No row intends the checks 4, 9, 11, and 12. `repeater-not-restarted` is expected to fail check 9 as a consequence, and `repeater-not-wanted` the checks 11 and 12. The series showed that `repeater-not-wanted` also fails check 10: without `Wants` a gateway holds the port, so the unit still tries to start when the instances stop. This check was added to the predicted consequences, which had not named it, and the row ran again unchanged. Check 4 is intended by no row; `repeater-not-wanted` fails it as a consequence. The new checks of `tests/role.bash` get no mutation either; the service test proves the same checks.
 
 ##### Test Plan
 
+A run of `tests/service.bash` takes about 7 minutes with the new section, and the whole plan about 4 hours of machine time. A run is repeated only when the environment stopped it, when a prediction of a mutation was corrected, or when a file of the test changed. T2 runs first on Debian 13 with the tree of the distribution; the other runs start after it passed.
+
 | Label | Layer | Method | Environment | Expected Result |
 | --- | --- | --- | --- | --- |
-| T1 | Integration | `tests/service.bash` with new checks. They use two instances without `-check_client_ip`, so that they also run with a PCAS that lacks this option. An instance registers at the repeater about 10 s after a client asked it for its first PV, so each check asks both instances for a PV and waits for this before it sends a beacon. The checks: beacons at both instances before and after a restart of one, no defunct process, stop of both instances, stop and start of the repeater, its end by `SIGKILL`, the change from the earlier units with a restart of the instances in either order, and a start of the repeater while another program holds the port. The new checks also run with the units before the change | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes, and no instance restarts while another program holds the port. With the earlier units the checks of the beacons and of the defunct process fail |
-| T2 | Integration | `tests/role.bash` with new checks: run the role on a fresh host, a second time, and on a host that an earlier version of the role set up | Containers, Debian 13 and Rocky Linux 8.10 | One repeater serves both instances after the first and the third run, and the second run changes nothing |
+| T1 | Integration | Run the new `tests/service.bash` against the service before this change: a copy of the tree in which `site-template/`, `bin/`, `configure/`, and `Makefile` come from commit `d6a57f3` | Containers, Debian 13 | The checks 1, 2, and 3 fail for the reasons of the defect: a gateway holds the port, a defunct process stays, and the other instance gets no beacon. The checks that operate the unit fail because it does not exist. The earlier checks pass |
+| T2 | Integration | Run the unchanged `tests/service.bash` six times: each system with the tree of the distribution and with a tree of `tests/patched-tree.bash` | Containers, Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2 | Every check passes, and no output holds a note of a limit |
+| T3 | Integration | Run every row of `tests/service-mutations.json`, the six new rows and the ten earlier ones, after T2 passed | Containers, Debian 13 | Every row prints `predicted` |
+| T4 | Integration | Run `tests/role.bash` once on each system | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes: one repeater serves both instances after the first run, and the second run changes nothing |
+| T5 | Integration | Run `tests/vm.bash` against a guest that the provider of test machines starts for at least 4 hours. The guest gets the tree `1.6.0/rocky-8.10/7.0.11`, built from EPICS-env `574fc22`, when it does not hold it | Virtual machine, Rocky Linux 8.10, SELinux enforcing | Every check passes, the unit holds the port, a beacon reaches both instances also after a restart of the host, and no denial is recorded |
 
 ##### Verification Results
 
 | Label | Observed At | Environment | Result | Evidence |
 | --- | --- | --- | --- | --- |
-| T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
-| T2 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+| T1 | 2027-01-01T00:52Z to 01:06Z (2026-12-31 16:52 to 17:06 PST) | Containers, Debian 13, EPICS base 7.0.10 | Passed. 11 of the 67 checks failed, all of them new: checks 1 to 4 and 6 to 12 of the design. A gateway held the port, one defunct process stayed, and after a restart of that gateway one beacon reached no instance. Check 5 passed, because stopping a unit that does not exist leaves the instances as they are. The earlier checks passed | `tests/service.bash` with `site-template/`, `bin/`, `configure/`, and `Makefile` of `d6a57f3` |
+| T2 | 2027-01-01T06:56Z to 07:34Z (2026-12-31 22:56 to 23:34 PST) | Containers, Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2, EPICS base 7.0.10 | Passed. Each system passed 67 checks with the tree of the distribution and 81 with the patched tree, and no output holds a note of a limit. A run took 345 s to 435 s. T1 and T3 ran before the condition of check 2 was made stricter; it now also requires that both instances registered, and no other line of the test changed since | `tests/service.bash` |
+| T3 | 2027-01-01T01:06Z to 03:19Z (2026-12-31 17:06 to 19:19 PST) | Containers, Debian 13, EPICS base 7.0.10 | Passed. 15 of the 16 rows printed `predicted` in the series, and `repeater-not-wanted` printed it after the correction of its prediction | `tests/mutate.pl` with `tests/service-mutations.json` |
+| T4 | 2027-01-01T03:19Z to 04:07Z (2026-12-31 19:19 to 20:07 PST) | Containers, Debian 13 and Rocky Linux 8.10, EPICS base 7.0.10 | Passed, 59 checks on each system: one repeater serves both instances, no defunct process is left, and a second run changes nothing | `tests/role.bash` |
+| T5 | 2027-01-01T04:08Z to 04:13Z (2026-12-31 20:08 to 20:13 PST) | Virtual machine, Rocky Linux 8.10, SELinux enforcing, EPICS base 7.0.11 | Passed, 38 checks, and no denial is recorded. The machine held the setup of the earlier role test, so this run also changed a host with the earlier service; the steps of `tests/vm.bash` that set up a new machine found their work done | `tests/vm.bash` |
 
 ##### Closure Evidence
 

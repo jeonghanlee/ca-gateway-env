@@ -1,0 +1,2 @@
+record(calc, "GWT:READ") { field(INPA, "11") field(CALC, "A") field(PINI, "YES") }
+record(ao, "GWT:WRITE") { field(VAL, "22") field(PINI, "YES") }

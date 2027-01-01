@@ -85,7 +85,7 @@ The source is the branch `check-client-ip` of a
 
 ## Install the service
 
-1. Install the program and the service. The recipe calls `sudo` itself:
+1. Install the program and the services. The recipe calls `sudo` itself:
 
    ```bash
    make install
@@ -101,8 +101,8 @@ The source is the branch `check-client-ip` of a
 
 `make install.check` checks the installed files, owners, modes, and SELinux
 labels.
-`make uninstall` removes the program and the service after every instance is
-stopped and disabled. It keeps the accounts, `/etc/ca-gateway`, and
+`make uninstall` removes the program and the services after every instance is
+stopped and disabled. It stops `ca-repeater.service`. It keeps the accounts, `/etc/ca-gateway`, and
 `/var/log/ca-gateway`.
 
 ## Run a gateway instance
@@ -155,11 +155,13 @@ to 64 letters, digits, `_`, and `-`, and does not start with `-`.
    reports `not found`, check the firewall of the gateway host. Rocky Linux runs
    `firewalld` by default. It must admit TCP and UDP to the `SERVER_PORT`. When
    `CLIENT_ADDR` is a broadcast address, it must also admit the answers of the
-   IOCs, which come as UDP from the `CLIENT_PORT`. These commands do so for the
+   IOCs, which come as UDP from the `CLIENT_PORT`. It must admit the beacons of
+   the IOCs, which come as UDP to port 5065. These commands do so for the
    default ports:
 
    ```bash
    sudo firewall-cmd --permanent --add-port=5064/tcp --add-port=5064/udp
+   sudo firewall-cmd --permanent --add-port=5065/udp
    sudo firewall-cmd --permanent --add-source-port=5064/udp
    sudo firewall-cmd --reload
    ```
@@ -292,6 +294,7 @@ further subnets, and the forwarding of packets.
 
   ```bash
   sudo firewall-cmd --permanent --remove-port=5064/tcp --remove-port=5064/udp
+  sudo firewall-cmd --permanent --remove-port=5065/udp
   sudo firewall-cmd --permanent --remove-source-port=5064/udp
   sudo firewall-cmd --reload
   ```
@@ -364,7 +367,9 @@ further subnets, and the forwarding of packets.
 To change a setting, change the playbook and run it again. The role writes the files
 of both instances anew, so it replaces a change that an operator made in them. It
 restarts an instance when its files or the program changed since the last run, and
-both instances when a subnet was taken off, to close the connections of its hosts.
+both instances when a subnet was taken off, to close the connections of its hosts. It
+also restarts the repeater when its unit or its helper changed, and with it both
+instances.
 Clients then lose their values until they connect again. A subnet that is in no
 list any more keeps its firewall rules, and stops the run, until you name it in
 `GATEWAY_NETWORKS_REMOVED`.
@@ -387,6 +392,7 @@ PV of the other network from a host of each network, as in step 5 of
 | `gateway` group | | Edits the configuration and manages the instances |
 | `/etc/ca-gateway` | `root:gateway 2770` | Instance files, closed to other users |
 | `/var/log/ca-gateway` | `root:gateway 2775` | Logs, readable by every user |
+| `ca-repeater.service` | Runs as `gateway-srv`, managed by root | Passes beacons to every instance |
 | `/etc/sudoers.d/10-ca-gateway` | `root:root 0440` | `start`, `stop`, `restart`, `reload`, `status`, `enable`, and `disable` of one `ca-gateway@<name>.service` for each command |
 
 ## Behavior to know
@@ -410,6 +416,18 @@ PV of the other network from a host of each network, as in step 5 of
   address of the host. `systemd` starts it again every 5 seconds, and gives up
   after 10 starts within 120 seconds. It refuses another start until that time
   has passed.
+- **Repeater.** One `ca-repeater.service` passes the beacons of the IOCs, which
+  come to UDP port 5065, to every instance. It runs `caRepeater` of the EPICS
+  base of the build. It runs on after the instances stopped, because other CA
+  clients of the host can use it. Only root manages it.
+  `sudo systemctl stop ca-repeater.service` stops it, and the instances run on
+  without beacons. Each start of an instance starts the repeater again, also a
+  restart by `systemd` after a failure. An instance registers at the repeater only
+  once, so each start of the repeater also restarts the other running instances,
+  and their clients connect again. While another program holds the port, the
+  service tries again every 30 seconds. `systemd` gives an instance up after 10
+  starts within 120 seconds, also after starts that the repeater caused;
+  `sudo systemctl reset-failed` allows the next one.
 - **Another PCAS.** The installed program uses the PCAS directory of its build, also
   after the link `modules/pcas` of the tree moved to another version. Run
   `make build` and `make install` again, and restart each instance. Keep the earlier
@@ -500,6 +518,19 @@ tests/mutate.pl --os debian-13 --patched-tree <directory> all
 repository and Perl with the module `JSON::PP`. It runs the test once for each row, and
 prints `predicted` for a row whose checks failed as the table says; every row must print
 it. `tests/mutate.pl --help` describes the other results, the options, and the table.
+
+A virtual machine shows what containers cannot: a restart of the host, and SELinux. This
+test applies the role over SSH to a Rocky Linux 8.10 machine that enforces SELinux, and
+simulates both networks inside the machine. It changes the machine for good:
+
+```bash
+tests/vm.bash <user>@<address> <tree_path> <version> <base>
+```
+
+The user can run `sudo` without a password. `<tree_path>` holds
+`<version>/rocky-8.10/<base>` on the machine that runs the test, with a PCAS that
+supports the check of client addresses. The test copies it to the virtual machine when
+that one has none. This machine also needs `ansible-core`.
 
 ## License
 

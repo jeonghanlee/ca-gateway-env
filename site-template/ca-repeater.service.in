@@ -1,0 +1,23 @@
+# Passes the beacons of the IOCs to every gateway of the host. The gateways start it.
+[Unit]
+Description=Channel Access repeater for the gateways
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=@GATEWAY_USER@
+Group=@GATEWAY_GROUP@
+ExecStart=@CA_REPEATER@
+# The gateways register only once, so those that run start again when a new repeater holds
+# the port. The "+" runs this step as root, which alone can restart them.
+ExecStartPost=+@INSTALL_LOCATION@/bin/repeater-registered $MAINPID
+# A repeater ends at once while another program holds the port. Each start that takes the
+# port restarts the gateways, and systemd gives a unit up after 10 starts in 120 seconds.
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+SyslogIdentifier=ca-repeater

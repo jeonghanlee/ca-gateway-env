@@ -108,7 +108,7 @@ function snapshot {
 function access_state {
     gw 'find /etc/ca-gateway /opt/ca-gateway /etc/systemd/system /etc/sysctl.d -type f -exec sha256sum {} + | sort
         stat -c "%n %U:%G %a" /etc/ca-gateway/*; firewall-cmd --permanent --list-rich-rules | sort; firewall-cmd --list-rich-rules | sort; ip -4 route
-        systemctl show --property=MainPID --value ca-gateway@legacy-to-new.service ca-gateway@new-to-legacy.service'
+        systemctl show --property=MainPID --value ca-repeater.service ca-gateway@legacy-to-new.service ca-gateway@new-to-legacy.service'
 }
 
 if [[ ! -f "${TOP}/tests/role/Dockerfile.${OS}" || ! -d "${TREES}/1.5.0/${OS}/7.0.10/modules/pcas" ]]; then
@@ -218,6 +218,26 @@ gw "cat /etc/ca-gateway/ioc-legacy.acf" > "${WORK}/ioc-legacy.acf"
 guard /work/ioc-legacy.acf
 check "the host forwards no packets" '^0$' "$(gw "cat /proc/sys/net/ipv4/ip_forward")"
 
+# Prints the holder of UDP port 5065 when it is the repeater service, and the instances that
+# a beacon reaches.
+function repeater_state {
+    local ports port pid name state=""
+    ports="$(docker exec -i "${GW}" perl - beacon < "${TOP}/tests/repeater.pl")"
+    pid="$(gw "systemctl show --property=MainPID --value ca-repeater.service")"
+    gw "ss -ulnpH 'sport = :5065'" | grep -q "pid=${pid}," && state="repeater"
+    for name in legacy-to-new new-to-legacy; do
+        pid="$(gw "systemctl show --property=MainPID --value ca-gateway@${name}.service")"
+        for port in ${ports}; do
+            if gw "ss -uanpH 'sport = :${port}'" | grep -q "pid=${pid},"; then
+                state+=" ${name}"
+                break
+            fi
+        done
+    done
+    printf "%s" "${state}"
+}
+function both_registered { [[ "$(repeater_state)" == "repeater legacy-to-new new-to-legacy" ]]; }
+
 # Reads that must work after the first run and after a restart of the host: suffix of the names
 function reads {
     check "new network reads a legacy PV$1" '^[0-9]+$' "$(from_new "${N_CLI}" caget -t -w 10 GWT:READ)"
@@ -227,6 +247,10 @@ function reads {
     check "new network reads an IOC on a further subnet$1" '^91$' "$(from_new "${N_CLI}" caget -t -w 10 GWT:FAR)"
 }
 reads ""
+# The reads asked each instance for a PV, and an instance registers about 10 s later.
+wait_for both_registered
+check "one repeater serves both instances" '^repeater legacy-to-new new-to-legacy$' "$(repeater_state)"
+check "no gateway leaves a defunct process" '^0$' "$(gw "ps -o stat= --ppid \$(pgrep -d, -x ca-gateway) | grep -c '^Z'")"
 check "host of a subnet that is not listed gets no answer" 'not found' "$(from_legacy "${UNL}" caget -t -w 6 GWT:NEW)"
 from_new "${N_IOC}" caput -w 5 GWT:WRITE 81 >/dev/null
 check "listed writer writes from new to legacy" '^81$' "$(at "${L_IOC}" GWT:WRITE)"

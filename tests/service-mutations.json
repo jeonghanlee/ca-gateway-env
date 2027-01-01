@@ -130,6 +130,100 @@
       ],
       "also": [],
       "limit": false
+    },
+    {
+      "id": "instances-not-restarted",
+      "file": "site-template/repeater-registered",
+      "tree": "distribution",
+      "old": "exec systemctl --no-block try-restart 'ca-gateway@*.service'",
+      "new": "exit 0",
+      "intended": [
+        "a start of the repeater restarts and registers the instances"
+      ],
+      "also": [
+        "the repeater returns after its end, and the instances register again",
+        "the repeater takes the port when the other program ends"
+      ],
+      "limit": true
+    },
+    {
+      "id": "repeater-not-restarted",
+      "file": "site-template/ca-repeater.service.in",
+      "tree": "distribution",
+      "old": "Restart=always\n",
+      "new": "",
+      "intended": [
+        "the repeater returns after its end, and the instances register again"
+      ],
+      "also": [
+        "the repeater leaves the instances while another program holds the port",
+        "the repeater takes the port when the other program ends"
+      ],
+      "limit": true
+    },
+    {
+      "id": "repeater-not-wanted",
+      "file": "site-template/ca-gateway@.service.in",
+      "tree": "distribution",
+      "old": "Wants=ca-repeater.service\nAfter=ca-repeater.service\n",
+      "new": "",
+      "intended": [
+        "both instances register at the repeater service",
+        "no gateway leaves a defunct process",
+        "a restart of one instance leaves the other registered"
+      ],
+      "also": [
+        "a restarted instance registers again",
+        "a start of the repeater restarts and registers the instances",
+        "the repeater returns after its end, and the instances register again",
+        "the repeater leaves the instances while another program holds the port",
+        "the repeater takes the port when the other program ends",
+        "the repeater runs on after the instances stopped",
+        "an installation over the earlier service registers both instances, holder restarted first",
+        "an installation over the earlier service registers both instances, holder restarted last"
+      ],
+      "limit": false
+    },
+    {
+      "id": "repeater-required",
+      "file": "site-template/ca-gateway@.service.in",
+      "tree": "distribution",
+      "old": "Wants=ca-repeater.service\n",
+      "new": "Requires=ca-repeater.service\n",
+      "intended": [
+        "the instances run on while the repeater is stopped"
+      ],
+      "also": [
+        "a start of the repeater restarts and registers the instances",
+        "the repeater returns after its end, and the instances register again",
+        "the repeater leaves the instances while another program holds the port",
+        "the repeater takes the port when the other program ends"
+      ],
+      "limit": false
+    },
+    {
+      "id": "port-not-read",
+      "file": "site-template/repeater-registered",
+      "tree": "distribution",
+      "old": "pid=\"$1\"\n",
+      "new": "pid=\"$1\"\nexec systemctl --no-block try-restart 'ca-gateway@*.service'\n",
+      "intended": [
+        "the repeater leaves the instances while another program holds the port"
+      ],
+      "also": [],
+      "limit": false
+    },
+    {
+      "id": "repeater-stops-unneeded",
+      "file": "site-template/ca-repeater.service.in",
+      "tree": "distribution",
+      "old": "Description=Channel Access repeater for the gateways\n",
+      "new": "Description=Channel Access repeater for the gateways\nStopWhenUnneeded=yes\n",
+      "intended": [
+        "the repeater runs on after the instances stopped"
+      ],
+      "also": [],
+      "limit": false
     }
   ]
 }

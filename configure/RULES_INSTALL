@@ -4,9 +4,16 @@ VARS_EXCLUDES+=SETUP_SERVICE
 
 .PHONY: install install.check uninstall
 
-## Install the built gateway, its accounts, and the ca-gateway@<name> service
+# The repeater comes from the EPICS base that the build recorded in the source.
+GATEWAY_BUILT=$(wildcard $(SRC_PATH)/bin/*/gateway)
+BUILT_BASE=$(shell sed -n 's/^EPICS_BASE=//p' "$(SRC_PATH)/configure/RELEASE.local" 2>/dev/null)
+CA_REPEATER=$(BUILT_BASE)/bin/$(notdir $(patsubst %/,%,$(dir $(GATEWAY_BUILT))))/caRepeater
+
+VARS_EXCLUDES+=GATEWAY_BUILT BUILT_BASE CA_REPEATER
+
+## Install the built gateway, its accounts, and the gateway and repeater services
 install:
-	$(QUIET) $(SETUP_SERVICE) install "$(wildcard $(SRC_PATH)/bin/*/gateway)"
+	$(QUIET) $(SETUP_SERVICE) install "$(GATEWAY_BUILT)" "$(CA_REPEATER)"
 
 ## Check the installed files, owners, modes, and SELinux labels
 install.check:

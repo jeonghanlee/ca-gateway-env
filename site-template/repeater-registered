@@ -1,0 +1,24 @@
+#!/bin/bash -p
+#
+# Restarts the running gateways once the repeater with the given process ID holds UDP
+# port 5065, and restarts none when that process ends without the port.
+#
+# Usage: repeater-registered <process ID>
+#
+set -euo pipefail
+
+readonly PORT_HEX="13C9"
+pid="$1"
+while kill -0 "${pid}" 2>/dev/null; do
+    while read -r _ address _ _ _ _ _ _ _ inode _; do
+        [[ "${address}" == *:${PORT_HEX} ]] || continue
+        for fd in "/proc/${pid}/fd"/*; do
+            if [[ "$(readlink "${fd}" 2>/dev/null || true)" == "socket:[${inode}]" ]]; then
+                # Without --no-block the start of the repeater and the gateways, which start
+                # after it, would wait for each other.
+                exec systemctl --no-block try-restart 'ca-gateway@*.service'
+            fi
+        done
+    done < /proc/net/udp
+    sleep 0.1
+done

@@ -15,7 +15,7 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Require that both instances run
+- name: Require that the repeater and both instances run
   ansible.builtin.command:
-    argv: [systemctl, is-active, ca-gateway@legacy-to-new.service, ca-gateway@new-to-legacy.service]
+    argv: [systemctl, is-active, ca-repeater.service, ca-gateway@legacy-to-new.service, ca-gateway@new-to-legacy.service]
   changed_when: false

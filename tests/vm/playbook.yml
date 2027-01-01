@@ -1,0 +1,21 @@
+- name: Set up the Channel Access gateway
+  hosts: gateway_host
+  become: true
+  roles:
+    - role: ca_gateway
+      vars:
+        GATEWAY_LEGACY_ADDR: 192.0.2.10
+        GATEWAY_NEW_ADDR: 203.0.113.10
+        GATEWAY_LEGACY_NETWORKS: [192.0.2.0/24, 198.51.100.0/26]
+        GATEWAY_NEW_NETWORKS: [203.0.113.0/24, 198.51.100.64/26]
+        GATEWAY_LEGACY_SEARCH: [192.0.2.255, 198.51.100.20]
+        GATEWAY_NEW_SEARCH: [203.0.113.255]
+        GATEWAY_LEGACY_WRITERS: [192.0.2.20]
+        GATEWAY_NEW_WRITERS: [203.0.113.30]
+        GATEWAY_LEGACY_BEACONS: [198.51.100.20]
+        GATEWAY_ROUTES:
+          - {network: 198.51.100.0/26, via: 192.0.2.254}
+          - {network: 198.51.100.128/26, via: 192.0.2.254}
+          - {network: 198.51.100.64/26, via: 203.0.113.254}
+        GATEWAY_FIREWALL_ZONE: public
+        EPICS_ENV_PATH: /opt/epics

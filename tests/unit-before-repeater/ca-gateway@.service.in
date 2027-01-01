@@ -1,0 +1,32 @@
+[Unit]
+Description=Channel Access gateway %i
+Wants=network-online.target
+After=network-online.target
+AssertFileNotEmpty=@CONF_DIR@/%i.conf
+AssertFileNotEmpty=@CONF_DIR@/%i.pvlist
+AssertFileNotEmpty=@CONF_DIR@/%i.access
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=@GATEWAY_USER@
+Group=@GATEWAY_GROUP@
+RuntimeDirectory=ca-gateway/%i
+UMask=0022
+ExecStartPre=@INSTALL_LOCATION@/bin/start-gateway check %i %H
+ExecStart=@INSTALL_LOCATION@/bin/start-gateway run %i %H
+ExecReload=/usr/bin/test -r @CONF_DIR@/%i.pvlist
+ExecReload=/usr/bin/test -r @CONF_DIR@/%i.access
+ExecReload=/bin/kill -USR1 $MAINPID
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=@LOG_DIR@
+SyslogIdentifier=ca-gateway-%i
+
+[Install]
+WantedBy=multi-user.target

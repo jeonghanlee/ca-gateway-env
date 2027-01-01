@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
 #
-# Runs the mutations of a table against copies of the tracked files, and compares the
+# Runs the mutations of a table against copies of the repository files, and compares the
 # checks that fail in each copy with the checks that the table names.
 #
 use strict;
@@ -118,12 +118,12 @@ sub read_table {
     return @{ $table->{mutations} };
 }
 
-# Copies the tracked files of the repository to a new directory.
+# Copies the files of the repository that git tracks or does not ignore to a new directory.
 sub copy_tracked {
     my ($target) = @_;
-    my ($status, $text) = run_capture('git', '-C', $TOP, 'ls-files', '-z');
+    my ($status, $text) = run_capture('git', '-C', $TOP, 'ls-files', '-z', '--cached', '--others', '--exclude-standard');
     my @names = $status ? () : split /\0/, $text;
-    @names or die "git lists no tracked file in $TOP; run this program in a clone of the repository\n";
+    @names or die "git lists no file in $TOP; run this program in a clone of the repository\n";
     for my $name (@names) {
         my $source = "$TOP/$name";
         next if !-f $source;
@@ -282,8 +282,8 @@ tests/mutate.pl --os <os> [--tree <dir>] [--patched-tree <dir>] <id>... | all
 =head1 DESCRIPTION
 
 This program runs in a clone of the repository, because git names the files that it
-copies. Each mutation of the table changes one place of the test. For each one, this program
-copies the tracked files to a new directory, applies the change, runs
+copies: the tracked ones and the new ones that no rule ignores. Each mutation of the table changes one place of the test. For each one, this program
+copies the files that git tracks or does not ignore to a new directory, applies the change, runs
 F<tests/service.bash> of the copy, and compares the checks that failed with the checks
 that the table names. It writes F<run.log> and F<result.json> beside each copy.
 

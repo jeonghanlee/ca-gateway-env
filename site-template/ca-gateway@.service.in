@@ -2,6 +2,9 @@
 Description=Channel Access gateway %i
 Wants=network-online.target
 After=network-online.target
+# One repeater for every instance of the host. An administrator can stop it without them.
+Wants=ca-repeater.service
+After=ca-repeater.service
 AssertFileNotEmpty=@CONF_DIR@/%i.conf
 AssertFileNotEmpty=@CONF_DIR@/%i.pvlist
 AssertFileNotEmpty=@CONF_DIR@/%i.access
