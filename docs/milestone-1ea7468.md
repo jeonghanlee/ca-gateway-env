@@ -7,7 +7,7 @@ Canonical branch or ref: master
 Git upstream: origin/master
 Remote tracker: none
 
-Next session entry point: No milestone is in progress. Decide the priority of M6 in the Backlog of `docs/milestone-1ea7468.md`; M7 waits for G1.
+Next session entry point: Review the draft plans of M8 to M16 in `docs/milestone-1ea7468.md` for acceptance; M7 waits for G1.
 
 ## Milestone
 
@@ -22,6 +22,15 @@ Next session entry point: No milestone is in progress. Decide the priority of M6
 | Host setup | M5 | Run the CA repeater as a service of its own | Milestone | Complete | No | D1, D3 | One `caRepeater` service serves every instance: a restart of one instance does not take the beacons from the other, no instance leaves a defunct process, and a host with the earlier service changes to this form through `make install`; [detail](#m5---run-the-ca-repeater-as-a-service-of-its-own) |
 | Tests | M7 | Move the Rocky Linux 10 test to 10.3 | Milestone | Blocked | No | G1 | The service test and its CI job run in a Rocky Linux 10.3 container with a tree for 10.3, and pass with the checks of both directions; [detail](#m7---move-the-rocky-linux-10-test-to-103) |
 | Tests | G1 | A release of EPICS-env-distribution with a tree for Rocky Linux 10.3 | External gate | Open | No | | The owner publishes the release; [detail](#g1---a-release-of-epics-env-distribution-with-a-tree-for-rocky-linux-103) |
+| Build | M8 | Accept a tree path that ends with a slash | Milestone | Not started | Yes |  | `make install` succeeds when `EPICS_ENV_PATH` ends with `/`; [detail](#m8---accept-a-tree-path-that-ends-with-a-slash) |
+| Host setup | M9 | Make the installation path and the group settings of the role and the README | Milestone | Not started | Yes | D4 | A host set up with another installation path and group, through the role or the README, passes the checks; [detail](#m9---make-the-installation-path-and-the-group-settings-of-the-role-and-the-readme) |
+| Tests | M10 | Default the virtual machine test to the last stable release | Milestone | Not started | Yes | D5 | `tests/vm.bash` without a version and a base uses 1.5.0 and 7.0.10; [detail](#m10---default-the-virtual-machine-test-to-the-last-stable-release) |
+| Documentation | M11 | Remove the reset-failed command from the README | Milestone | Not started | Yes | D6 | `README.md` tells to correct the cause and start again after 2 minutes, and names no `reset-failed`; [detail](#m11---remove-the-reset-failed-command-from-the-readme) |
+| Tests | M12 | Keep local settings out of the service test | Milestone | Not started | Yes |  | `tests/service.bash` builds with its own settings while the checkout holds `configure/*.local`; [detail](#m12---keep-local-settings-out-of-the-service-test) |
+| Host setup | M13 | Require each writer in a listed subnet | Milestone | Not started | Yes |  | The role stops before any change when a writer is in no listed subnet of its network; [detail](#m13---require-each-writer-in-a-listed-subnet) |
+| Documentation | M14 | Describe what the mutations change | Milestone | Not started | Yes |  | The texts of `README.md` and `tests/mutate.pl` agree with the table of mutations; [detail](#m14---describe-what-the-mutations-change) |
+| Documentation | M15 | Name the repeater in the check of the role | Milestone | Not started | Yes |  | `README.md` names the repeater in the last check of the role; [detail](#m15---name-the-repeater-in-the-check-of-the-role) |
+| Source | M16 | Observe an instance that sets its own repeater port | Milestone | Not started | Yes |  | A run shows which ports the gateway and the repeater use with `EPICS_CA_REPEATER_PORT` in a `.conf` file, and the owner has a decision on the result; [detail](#m16---observe-an-instance-that-sets-its-own-repeater-port) |
 
 ### Decisions
 
@@ -30,6 +39,9 @@ Next session entry point: No milestone is in progress. Decide the priority of M6
 | D1 | This repository covers the settings that a gateway host needs beyond the service: beacon addresses, access rules for IOCs, firewall rules by client network, static routes, and an Ansible role. Examples and tests use simulated addresses from the documentation ranges 192.0.2.0/24, 198.51.100.0/24, and 203.0.113.0/24. Values of real hosts stay outside the repository. PVAccess gateways and an Archiver proxy are excluded. | 2026-12-29 |
 | D2 | The role follows the role of `atftp-env`: it lives in `ansible/roles/`, installs through the make targets, sets the firewall for each client network, and stops before any change when a required value is missing. Unlike that role it supports Rocky Linux 8.10 and Debian 13. Both use `firewalld`, which must be active before the run. The two systems configure networks in different ways, so the role sets the routes with one `systemd` service that is the same on both. | 2026-12-29 |
 | D3 | The CA repeater runs as a `systemd` service of its own. Each instance names it with `Wants` and `After`, not with `Requires`, so that an administrator can stop it without the instances. It keeps running after the instances stop, because other CA clients of the host can use it. A client registers at a repeater only once, so the service starts the running instances again whenever a new repeater holds the port. | 2026-12-31 |
+| D4 | The installation path and the group of the gateways are settings of the role and of the `README.md` instructions, not fixed values. | 2027-01-01 |
+| D5 | `tests/vm.bash` without a version and a base uses the last stable release of EPICS-env-distribution, which is 1.5.0 with EPICS base 7.0.10. | 2027-01-01 |
+| D6 | `README.md` shows no `reset-failed` command, and the sudo rule does not allow it. An operator corrects the cause and starts the instance again after the limit interval. | 2027-01-01 |
 
 ### Assignment History
 
@@ -533,7 +545,7 @@ The service test runs on Rocky Linux 10.2, because EPICS-env-distribution 1.5.0 
 
 ##### Scope
 
-`tests/Dockerfile.rocky-10.2`, `.github/workflows/rocky10.yml`, the usage text of `tests/service.bash` and `tests/patched-tree.bash`, and the places in `README.md` that name 10.2. The version `1.5.0` of the distribution is fixed in `tests/service.bash`, in `tests/patched-tree.bash`, and in the three workflows, so both scripts also learn to use another version.
+`tests/Dockerfile.rocky-10.2`, `.github/workflows/rocky10.yml`, the usage text of `tests/service.bash` and `tests/patched-tree.bash`, and the places in `README.md` that name 10.2. The version `1.5.0` of the distribution is fixed in `tests/service.bash`, in `tests/patched-tree.bash`, and in the three workflows, so both scripts also learn to use another version. It is also fixed in `tests/role.bash`, which this work does not change.
 
 Out of scope: the Ansible role on Rocky Linux 10, and the trees of the two other systems.
 
@@ -597,6 +609,470 @@ M7 needs a tree `<version>/rocky-10.3/<base>` in a release of [EPICS-env-distrib
 | Observed At | Result | Evidence |
 | --- | --- | --- |
 | 2026-12-31T03:23Z (2026-12-30 19:23 PST) | Pending | The tag `1.5.0` holds `rocky-10.2` and no `rocky-10.3`; recheck with `git ls-tree --name-only <tag> <version>/` in a clone of the repository |
+
+##### Closure Evidence
+
+- none
+
+#### M8 - Accept a tree path that ends with a slash
+
+Origin: 1ea7468 / M8
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+`make build` succeeds with `EPICS_ENV_PATH=/opt/epics/`, and `make install` then stops with `caRepeater not found`, although the file exists. The build records the base path with `//`, and `bin/setup-service.bash` refuses an empty path segment. The role accepts such a value and passes it to the same targets. The check came in with commit `a3ba3a2`.
+
+##### Scope
+
+The path of the tree from `configure/` to the installation.
+
+Out of scope: relative paths and `~`.
+
+##### Completion Criteria
+
+- `make build` and `make install` succeed with a tree path that ends with `/`.
+
+##### Dependencies And Decisions
+
+- Observed 2027-01-01T10:33Z (2027-01-01 02:33 PST) in a container with Debian 13: `make install` failed at this check with `/opt/epics/`, and passed it with `/opt/epics`. The role was not run with such a value.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `configure/CONFIG_VARS`: form `EPICS_TREE` without empty segments and without a trailing slash; closed by T1.
+2. `tests/service.bash`: build with a tree path that ends with `/`; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | Run `tests/service.bash` before and after the change of `configure/` | Containers, Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2 | The installation fails before the change and every check passes after it |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M9 - Make the installation path and the group settings of the role and the README
+
+Origin: 1ea7468 / M9
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+`configure/CONFIG_SITE` lets `INSTALL_LOCATION`, `GATEWAY_GROUP`, and `GATEWAY_USER` change, but the role and `README.md` name `/opt/ca-gateway` and `gateway` as fixed values.
+
+##### Scope
+
+Variables of the role for the installation path and the group, their validation and use in every task, the same two values in `tests/role.bash`, and the text of `README.md`.
+
+Out of scope: moving an existing installation to another path or group, and the directories `/etc/ca-gateway` and `/var/log/ca-gateway`.
+
+##### Completion Criteria
+
+- One run of the role with another installation path and group installs there, starts both instances, and a second run changes nothing.
+- Without these variables the role installs as before.
+- `README.md` tells how to set both values, and which commands and paths change with them.
+- The manual setup with another installation path and group passes `make install.check`, and an instance starts.
+
+##### Dependencies And Decisions
+
+- D4.
+- Proposed, not decided: the service account `GATEWAY_USER` becomes a variable in the same way. Plan acceptance settles it.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `ansible/roles/ca_gateway`: the values in `defaults/main.yml`, their validation, `configure/CONFIG_SITE.local` of the host, and each place that names a fixed path or group; closed by T1.
+2. `tests/role.bash`: takes the installation path and the group from variables, as it takes `STOP_S`, with the present values as their defaults, passes them to the role, and uses them in its checks; closed by T1.
+3. `README.md`: the two settings for the manual setup and for the role; closed by T2.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | Run `tests/role.bash` with the default values and with another path and group | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes in both cases |
+| T2 | Integration | Build the gateway, run `make install` and `make install.check` with another `INSTALL_LOCATION` and `GATEWAY_GROUP` as `make` variables, and start one instance | Containers with systemd, Debian 13 and Rocky Linux 8.10 | `make install.check` passes, and the instance is active |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+| T2 | pending | Containers with systemd, Debian 13 and Rocky Linux 8.10 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M10 - Default the virtual machine test to the last stable release
+
+Origin: 1ea7468 / M10
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+`tests/vm.bash` uses the version 1.6.0 and the base 7.0.11 when they are not given. No release of EPICS-env-distribution has this version.
+
+##### Scope
+
+The two default values of `tests/vm.bash`, its usage text, and `README.md`.
+
+Out of scope: the trees that the test runs with.
+
+##### Completion Criteria
+
+- Without the two arguments the test uses `1.5.0/rocky-8.10/7.0.10`.
+- `README.md` names the defaults, and that the PCAS of the release 1.5.0 needs the tree of `tests/patched-tree.bash`.
+
+##### Dependencies And Decisions
+
+- D5.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `tests/vm.bash` and `README.md`: the defaults and their description; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | Run `tests/vm.bash` without a version and a base, with a tree of `tests/patched-tree.bash` | Virtual machine, Rocky Linux 8.10, SELinux enforcing | Every check passes |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Virtual machine, Rocky Linux 8.10, SELinux enforcing | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M11 - Remove the reset-failed command from the README
+
+Origin: 1ea7468 / M11
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+`README.md`, section Behavior to know, shows `sudo systemctl reset-failed` without a unit name, which clears the failed state of every unit of the host. The sudo rule of the `gateway` group does not allow the command.
+
+##### Scope
+
+That text of `README.md`.
+
+Out of scope: the sudo rule, and `reset-failed` for one unit in `tests/service.bash`.
+
+##### Completion Criteria
+
+- The text tells to correct the cause and to start the instance again after 2 minutes, and names no `reset-failed`.
+
+##### Dependencies And Decisions
+
+- D6.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `README.md`: the text of the completion criterion; closed by T1 and T2.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Inspection | Search `README.md` for `reset-failed`, and read the changed text | Repository checkout | No match, and the text meets the criterion |
+| T2 | Integration | Set a `SERVER_ADDR` that is no address of the host, and start the instance until it reaches its start limit. Then set the right address, wait 120 s, and start it without `reset-failed` | Containers with systemd, Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2 | A start at the limit is refused, and the instance is active after the correction and the wait |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Repository checkout | Pending | none |
+| T2 | pending | Containers with systemd, Debian 13, Rocky Linux 8.10, and Rocky Linux 10.2 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M12 - Keep local settings out of the service test
+
+Origin: 1ea7468 / M12
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+`tests/service.bash` copies all of `configure/` into the gateway container, with the `.local` files of the developer. A `configure/CONFIG_SITE.local` with `EPICS_ENV_VERSION`, as `README.md` describes it, then selects the tree of the build, while the clients of the test stay at 1.5.0. The role and `tests/mutate.pl` leave these files out.
+
+##### Scope
+
+The copy of `tests/service.bash`.
+
+Out of scope: the settings of `configure/`.
+
+##### Completion Criteria
+
+- A `.local` file of the checkout has no effect on the test.
+
+##### Dependencies And Decisions
+
+- Observed 2027-01-01T10:32Z (2027-01-01 02:32 PST): with such a file in a copy of the rules, `make PRINT.EPICS_TREE` names the version of the file. The test itself was not run with it.
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `tests/service.bash`: copy no `.local` file; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | Run `tests/service.bash` with a `configure/CONFIG_SITE.local` that names a version without a tree | Containers, Debian 13 | The run stops at the build before the change and every check passes after it |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M13 - Require each writer in a listed subnet
+
+Origin: 1ea7468 / M13
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+`README.md` states that each writer must be in a listed subnet. The role checks only the form of the address. The firewall rules admit listed subnets only, so a writer outside them can be expected to have no effect, without a message. This was not run.
+
+##### Scope
+
+`GATEWAY_LEGACY_WRITERS` and `GATEWAY_NEW_WRITERS` in the validation of the role.
+
+Out of scope: the search and beacon addresses.
+
+##### Completion Criteria
+
+- A writer outside the subnets of its network stops the run with a message that names it, and the host is unchanged.
+- A writer inside them is accepted.
+
+##### Dependencies And Decisions
+
+- none
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `ansible/roles/ca_gateway/tasks/validate.yml`: compare each writer with the subnets of its network; closed by T1.
+2. `tests/role.bash`: one refused run with such a writer; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Negative | Run `tests/role.bash` with the new refused run | Containers, Debian 13 and Rocky Linux 8.10 | Every check passes |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13 and Rocky Linux 8.10 | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M14 - Describe what the mutations change
+
+Origin: 1ea7468 / M14
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+`README.md` and the description in `tests/mutate.pl` state that each mutation changes one place of the test, and that the mutations run when a check of the test changes. Six rows of `tests/service-mutations.json` change files of `site-template/`.
+
+##### Scope
+
+These two texts.
+
+Out of scope: the table and the program.
+
+##### Completion Criteria
+
+- Both texts name the files that a row can change, and tell to run the mutations also when such a file or a check changes.
+
+##### Dependencies And Decisions
+
+- none
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `README.md`, section Test, and the POD of `tests/mutate.pl`; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Inspection | Compare both texts with the `file` field of every row, and run `tests/mutate.pl --help` | Repository checkout | The texts hold for every row, and the help prints |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Repository checkout | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M15 - Name the repeater in the check of the role
+
+Origin: 1ea7468 / M15
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+`README.md` states that the role ends with a check of the installed files and of both instances. `tasks/check.yml` also requires that `ca-repeater.service` runs.
+
+##### Scope
+
+The section Verification of the role in `README.md`.
+
+Out of scope: the role.
+
+##### Completion Criteria
+
+- The sentence names the installed files, both instances, and the repeater.
+
+##### Dependencies And Decisions
+
+- none
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. `README.md`: that sentence; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Inspection | Compare the sentence with `tasks/check.yml` | Repository checkout | Both name the same checks |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Repository checkout | Pending | none |
+
+##### Closure Evidence
+
+- none
+
+#### M16 - Observe an instance that sets its own repeater port
+
+Origin: 1ea7468 / M16
+Identity History: none
+GitHub Issue: none
+Status: Not started
+
+##### Summary
+
+A `.conf` file can set any variable. `ca-repeater.service` does not read it, and `repeater-registered` reads UDP port 5065. A gateway with `EPICS_CA_REPEATER_PORT` set to another port can therefore be expected to use another repeater than the service. This was not run.
+
+##### Scope
+
+One observation with this variable.
+
+Out of scope: a change of the product, which follows the decision.
+
+##### Completion Criteria
+
+- The observed ports, and whether a beacon reaches the instance, are recorded, with a decision to leave the behavior or to register further work.
+
+##### Dependencies And Decisions
+
+- none
+
+##### Implementation Plan
+
+Plan Status: draft
+Plan Acceptance: none
+Implementation Authorization: none
+Superseded Plan Artifacts: none
+
+1. Start the installed gateway with the variable in its `.conf` file, let a client read a PV through it, and wait until a repeater confirmed its registration, or 30 s, with `tests/repeater.pl listen`. An instance registers only after a client asked it for a PV. Then record the sockets of the gateway and of each repeater, send one beacon with `tests/repeater.pl beacon` to the repeater of the service, and record whether the instance receives it; closed by T1.
+
+##### Test Plan
+
+| Label | Layer | Method | Environment | Expected Result |
+| --- | --- | --- | --- | --- |
+| T1 | Integration | The observation of the plan | Containers, Debian 13 | The ports of the gateway and of each repeater, and whether the beacon reached the instance, are recorded |
+
+##### Verification Results
+
+| Label | Observed At | Environment | Result | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | pending | Containers, Debian 13 | Pending | none |
 
 ##### Closure Evidence
 
